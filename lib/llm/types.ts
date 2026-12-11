@@ -1,6 +1,11 @@
 import { Attachment, QuintechModelId } from "@/lib/types";
 
-export type LLMProviderName = "gemini" | "anthropic" | "openai" | "demo";
+export type LLMProviderName =
+  | "gemini"
+  | "anthropic"
+  | "openai"
+  | "nvidia"
+  | "demo";
 
 export interface IncomingMessage {
   role: "user" | "assistant";

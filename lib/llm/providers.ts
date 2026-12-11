@@ -1,5 +1,10 @@
 import { getModelById } from "@/lib/models";
 import { QuintechModelId } from "@/lib/types";
+import {
+  buildMessageTextWithTextAttachments,
+  parseBase64DataUrl,
+} from "./messageUtils";
+import { streamNvidia } from "./nvidia";
 import { IncomingMessage, LLMProviderName, SSEChunk, StreamChatOptions } from "./types";
 
 export function resolveActiveProvider(): {
@@ -7,12 +12,16 @@ export function resolveActiveProvider(): {
   configuredProviders: LLMProviderName[];
 } {
   const configured: LLMProviderName[] = [];
+  if (process.env.NVIDIA_API_KEY) configured.push("nvidia");
   if (process.env.GEMINI_API_KEY) configured.push("gemini");
   if (process.env.ANTHROPIC_API_KEY) configured.push("anthropic");
   if (process.env.OPENAI_API_KEY) configured.push("openai");
 
   const preferred = (process.env.LLM_PROVIDER || "auto").toLowerCase();
 
+  if (preferred === "nvidia") {
+    return { provider: "nvidia", configuredProviders: configured };
+  }
   if (preferred === "gemini" && process.env.GEMINI_API_KEY) {
     return { provider: "gemini", configuredProviders: configured };
   }
@@ -28,22 +37,6 @@ export function resolveActiveProvider(): {
   }
 
   return { provider: "demo", configuredProviders: [] };
-}
-
-function buildMessageTextWithTextAttachments(msg: IncomingMessage): string {
-  const textAttachments = (msg.attachments ?? []).filter((a) => a.textContent);
-  if (textAttachments.length === 0) return msg.content;
-
-  const appendix = textAttachments
-    .map((a) => `\n\n--- Attached file: ${a.name} ---\n${a.textContent}`)
-    .join("");
-  return `${msg.content}${appendix}`;
-}
-
-function parseBase64DataUrl(dataUrl: string): { mimeType: string; data: string } | null {
-  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-  if (!match) return null;
-  return { mimeType: match[1], data: match[2] };
 }
 
 async function* streamGemini(
@@ -435,7 +428,9 @@ export async function* streamLLMResponse(
   const { provider } = resolveActiveProvider();
 
   try {
-    if (provider === "gemini") {
+    if (provider === "nvidia") {
+      yield* streamNvidia(options);
+    } else if (provider === "gemini") {
       yield* streamGemini(options);
     } else if (provider === "anthropic") {
       yield* streamAnthropic(options);

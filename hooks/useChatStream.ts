@@ -101,37 +101,38 @@ export function useChatStream({
               .find((l) => l.startsWith("data:"));
             if (!line) continue;
 
+            let payload: Record<string, unknown>;
             try {
-              const payload = JSON.parse(line.slice(5).trim());
-              if (payload.type === "meta" && payload.modelLabel) {
-                setProviderLabel(payload.modelLabel);
-              } else if (payload.type === "delta" && typeof payload.text === "string") {
-                setAiStatus("streaming");
-                accumulated += payload.text;
-                setConversations((prev) =>
-                  prev.map((c) => {
-                    if (c.id !== convId) return c;
-                    return {
-                      ...c,
-                      updatedAt: new Date().toISOString(),
-                      messages: c.messages.map((m) =>
-                        m.id === assistantMsgId
-                          ? { ...m, content: accumulated, isStreaming: true }
-                          : m
-                      ),
-                    };
-                  })
-                );
-              } else if (payload.type === "error") {
-                throw new Error(payload.message || "Streaming error");
-              }
-            } catch (parseErr) {
-              if (parseErr instanceof Error && parseErr.message !== "Unexpected end of JSON input") {
-                // Propagate real API errors
-                if (!parseErr.message.includes("JSON")) {
-                  throw parseErr;
-                }
-              }
+              payload = JSON.parse(line.slice(5).trim()) as Record<string, unknown>;
+            } catch {
+              continue;
+            }
+
+            if (payload.type === "meta" && typeof payload.modelLabel === "string") {
+              setProviderLabel(payload.modelLabel);
+            } else if (payload.type === "delta" && typeof payload.text === "string") {
+              setAiStatus("streaming");
+              accumulated += payload.text;
+              setConversations((prev) =>
+                prev.map((c) => {
+                  if (c.id !== convId) return c;
+                  return {
+                    ...c,
+                    updatedAt: new Date().toISOString(),
+                    messages: c.messages.map((m) =>
+                      m.id === assistantMsgId
+                        ? { ...m, content: accumulated, isStreaming: true }
+                        : m
+                    ),
+                  };
+                })
+              );
+            } else if (payload.type === "error") {
+              throw new Error(
+                typeof payload.message === "string"
+                  ? payload.message
+                  : "Streaming error"
+              );
             }
           }
         }
@@ -196,7 +197,9 @@ export function useChatStream({
                       m.id === assistantMsgId
                         ? {
                             ...m,
-                            content: accumulated || `**Connection Notice:** ${message}`,
+                            content: accumulated
+                              ? `${accumulated}\n\n**Connection Notice:** ${message}`
+                              : `**Connection Notice:** ${message}`,
                             isStreaming: false,
                             error: true,
                           }

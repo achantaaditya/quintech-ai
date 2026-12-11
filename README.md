@@ -23,7 +23,7 @@
   - Cosmic Dark (default) & Aurora Light themes, typography scale, and Settings modal.
 
 - **Provider-Agnostic Backend & Supabase Persistence**
-  - Switch between **Google Gemini**, **Anthropic Claude**, and **OpenAI** via server environment variables only—zero API keys exposed to the browser.
+  - Switch between **NVIDIA Nemotron**, **Google Gemini**, **Anthropic Claude**, and **OpenAI** via server environment variables only—zero API keys exposed to the browser.
   - Includes a built-in **Quintech Demo Core** streaming mode when no external LLM key is configured so the app works immediately out of the box.
   - **Supabase (Postgres + Auth)** support for Email/Password and Google OAuth sign-in with strict Row-Level Security (RLS), plus automatic Guest Mode via `localStorage`.
 
@@ -47,7 +47,11 @@ Configure these in `.env.local` (and in Vercel Project Settings for production):
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `LLM_PROVIDER` | No | `auto` (default), `gemini`, `anthropic`, or `openai` |
+| `LLM_PROVIDER` | No | `auto` (default), `nvidia`, `gemini`, `anthropic`, or `openai` |
+| `NVIDIA_API_KEY` | No | Server-side NVIDIA NIM API key |
+| `NVIDIA_BASE_URL` | No | OpenAI-compatible NVIDIA endpoint (default: `https://integrate.api.nvidia.com/v1`) |
+| `NVIDIA_MODEL_PRO` | No | Pro / Architect / Oracle model (default: `nvidia/nemotron-3-ultra-550b-a55b`) |
+| `NVIDIA_MODEL_FAST` | No | Fast tier model (e.g. `nvidia/nemotron-3-nano-30b-a3b`) |
 | `GEMINI_API_KEY` | No | Server-side Google Gemini API key |
 | `GEMINI_MODEL_FAST` | No | Fast tier model (default: `gemini-2.5-flash`) |
 | `GEMINI_MODEL_PRO` | No | Pro tier model (default: `gemini-2.5-pro`) |

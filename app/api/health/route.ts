@@ -14,6 +14,7 @@ export async function GET() {
     brand: "QUINTECH AI",
     activeProvider: provider,
     configuredProviders,
+    nvidiaConfigured: Boolean(process.env.NVIDIA_API_KEY),
     supabaseConfigured,
   });
 }
