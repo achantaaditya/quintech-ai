@@ -1,69 +1,284 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import React, { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { LazySceneCanvas } from "@/3d/LazySceneCanvas";
+import { ChatWorkspace } from "@/components/chat/ChatWorkspace";
+import { HeaderBar } from "@/components/layout/HeaderBar";
+import { HeroLanding } from "@/components/layout/HeroLanding";
+import { Sidebar } from "@/components/layout/Sidebar";
+import { AuthModal } from "@/components/modals/AuthModal";
+import { SearchModal } from "@/components/modals/SearchModal";
+import { SettingsModal } from "@/components/modals/SettingsModal";
+import { useChatStream } from "@/hooks/useChatStream";
+import { useConversations } from "@/hooks/useConversations";
+import { useDeviceTier } from "@/hooks/useDeviceTier";
+import { useSettings } from "@/hooks/useSettings";
+import { useSpeech } from "@/hooks/useSpeech";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { AppView, QuintechModelId, UserSession } from "@/lib/types";
+
+const GUEST_USER: UserSession = {
+  id: "guest",
+  name: "Guest Explorer",
+  isGuest: true,
+};
+
+export default function HomePage() {
+  const { prefersReducedMotion, recommendedQuality } = useDeviceTier();
+  const { settings, updateSettings, toggleTheme } = useSettings(recommendedQuality);
+
+  const [view, setView] = useState<AppView>("hero");
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
+    typeof window === "undefined" ? true : window.innerWidth >= 768
+  );
+  const [selectedModel, setSelectedModel] = useState<QuintechModelId>("quintech-pro");
+  const [draftInput, setDraftInput] = useState("");
+  const [user, setUser] = useState<UserSession>(GUEST_USER);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  // Sync Supabase auth state when configured
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    supabase.auth.getUser().then(({ data }) => {
+      if (data.user) {
+        setUser({
+          id: data.user.id,
+          email: data.user.email ?? undefined,
+          name:
+            data.user.user_metadata?.full_name ||
+            data.user.user_metadata?.name ||
+            data.user.email?.split("@")[0],
+          avatarUrl: data.user.user_metadata?.avatar_url,
+          isGuest: false,
+        });
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        setUser({
+          id: session.user.id,
+          email: session.user.email ?? undefined,
+          name:
+            session.user.user_metadata?.full_name ||
+            session.user.user_metadata?.name ||
+            session.user.email?.split("@")[0],
+          avatarUrl: session.user.user_metadata?.avatar_url,
+          isGuest: false,
+        });
+      } else {
+        setUser(GUEST_USER);
+      }
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  const {
+    conversations,
+    setConversations,
+    activeConversation,
+    activeConversationId,
+    setActiveConversationId,
+    createConversation,
+    renameConversation,
+    deleteConversation,
+    clearAllConversations,
+  } = useConversations(user);
+
+  const {
+    isListening,
+    speechSupported,
+    ttsSupported,
+    speakingMessageId,
+    toggleListening,
+    speakText,
+  } = useSpeech((transcript) => {
+    setDraftInput(transcript);
+  });
+
+  const handleAutoSpeak = useCallback(
+    (messageId: string, fullText: string) => {
+      if (settings.autoSpeak && ttsSupported) {
+        speakText(messageId, fullText);
+      }
+    },
+    [settings.autoSpeak, speakText, ttsSupported]
+  );
+
+  const {
+    aiStatus,
+    sendMessage,
+    stopStreaming,
+    regenerateMessage,
+    editUserMessage,
+    setMessageFeedback,
+  } = useChatStream({
+    user,
+    conversations,
+    setConversations,
+    activeConversationId,
+    createConversation,
+    selectedModel,
+    onCompleteReply: handleAutoSpeak,
+  });
+
+  // Global Keyboard Shortcuts: Ctrl/Cmd + K for Search/New Chat, Escape to close modals
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((open) => !open);
+      } else if (e.key === "Escape") {
+        setSearchOpen(false);
+        setSettingsOpen(false);
+        setAuthOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const handleEnterChat = (initialPrompt?: string) => {
+    setView("chat");
+    if (!activeConversationId) {
+      createConversation(selectedModel);
+    }
+    if (initialPrompt) {
+      void sendMessage(initialPrompt, []);
+    }
+  };
+
+  const handleSignOut = async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setUser(GUEST_USER);
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <div className="relative min-h-screen w-full overflow-hidden">
+      {/* Persistent Cosmic 3D Scene (handles Hero -> Chat fly-through) */}
+      <LazySceneCanvas
+        view={view}
+        aiStatus={aiStatus}
+        quality={settings.quality3D}
+        theme={settings.theme}
+        showInChat={settings.show3DInChat}
+        prefersReducedMotion={prefersReducedMotion}
+      />
+
+      <AnimatePresence mode="wait">
+        {view === "hero" ? (
+          <HeroLanding
+            key="hero-view"
+            theme={settings.theme}
+            onToggleTheme={toggleTheme}
+            onEnterChat={handleEnterChat}
+            onOpenAuth={() => setAuthOpen(true)}
+            isGuest={user.isGuest}
+            userName={user.name}
+          />
+        ) : (
+          <motion.div
+            key="chat-view"
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.45, ease: "easeOut" }}
+            className="relative z-10 flex h-screen w-full overflow-hidden"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+            <Sidebar
+              isOpen={sidebarOpen}
+              onCloseMobile={() => setSidebarOpen(false)}
+              conversations={conversations}
+              activeConversationId={activeConversationId}
+              onSelectConversation={(id) => {
+                setActiveConversationId(id);
+                const target = conversations.find((c) => c.id === id);
+                if (target) setSelectedModel(target.modelId);
+              }}
+              onNewChat={() => createConversation(selectedModel)}
+              onRenameConversation={renameConversation}
+              onDeleteConversation={deleteConversation}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenAuth={() => setAuthOpen(true)}
+              onSignOut={handleSignOut}
+              onOpenSearchModal={() => setSearchOpen(true)}
+              user={user}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+
+            <main className="flex flex-1 flex-col min-w-0 h-full">
+              <HeaderBar
+                onToggleSidebar={() => setSidebarOpen((o) => !o)}
+                onReturnHero={() => setView("hero")}
+                selectedModel={selectedModel}
+                onSelectModel={setSelectedModel}
+                aiStatus={aiStatus}
+                theme={settings.theme}
+                onToggleTheme={toggleTheme}
+                onOpenSearch={() => setSearchOpen(true)}
+                onOpenSettings={() => setSettingsOpen(true)}
+              />
+
+              <ChatWorkspace
+                conversation={activeConversation}
+                aiStatus={aiStatus}
+                selectedModel={selectedModel}
+                draftInput={draftInput}
+                onDraftChange={setDraftInput}
+                onSend={(text, atts) => void sendMessage(text, atts)}
+                onStop={stopStreaming}
+                onRegenerate={(msgId) => void regenerateMessage(msgId)}
+                onEditUserMessage={(msgId, content) =>
+                  void editUserMessage(msgId, content)
+                }
+                onFeedback={setMessageFeedback}
+                speechSupported={speechSupported}
+                ttsSupported={ttsSupported}
+                isListening={isListening}
+                speakingMessageId={speakingMessageId}
+                onToggleListening={toggleListening}
+                onToggleSpeak={speakText}
+              />
+            </main>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Modals */}
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        settings={settings}
+        onUpdateSettings={updateSettings}
+        onClearHistory={clearAllConversations}
+      />
+
+      <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
+
+      <SearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        conversations={conversations}
+        onSelectConversation={(id) => {
+          setActiveConversationId(id);
+          setView("chat");
+        }}
+        onNewChat={() => {
+          createConversation(selectedModel);
+          setView("chat");
+        }}
+      />
     </div>
   );
 }
