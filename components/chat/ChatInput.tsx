@@ -59,29 +59,24 @@ export function ChatInput({
         continue;
       }
 
-      if (file.type.startsWith("image/")) {
-        const dataUrl = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ""));
-          reader.readAsDataURL(file);
-        });
-        next.push({
-          id: generateId(),
-          name: file.name,
-          type: file.type,
-          size: file.size,
-          dataUrl,
-        });
-      } else {
-        const textContent = await file.text().catch(() => "");
-        next.push({
-          id: generateId(),
-          name: file.name,
-          type: file.type || "text/plain",
-          size: file.size,
-          textContent: textContent.slice(0, 15_000),
-        });
+      if (
+        file.type.startsWith("image/") ||
+        /\.(png|jpe?g|webp|gif|bmp|svg|ico)$/i.test(file.name)
+      ) {
+        setFileError(
+          `Image files ("${file.name}") are not supported. Attach text or code files instead.`
+        );
+        continue;
       }
+
+      const textContent = await file.text().catch(() => "");
+      next.push({
+        id: generateId(),
+        name: file.name,
+        type: file.type || "text/plain",
+        size: file.size,
+        textContent: textContent.slice(0, 15_000),
+      });
     }
 
     if (next.length > 0) {
@@ -149,16 +144,7 @@ export function ChatInput({
                 key={att.id}
                 className="relative flex items-center gap-2 rounded-xl border border-[var(--glass-border)] bg-white/5 px-2.5 py-1.5 text-xs"
               >
-                {att.dataUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={att.dataUrl}
-                    alt={att.name}
-                    className="h-8 w-8 rounded-lg object-cover"
-                  />
-                ) : (
-                  <FileText className="h-4 w-4 text-cyan-400" />
-                )}
+                <FileText className="h-4 w-4 text-cyan-400" />
                 <div className="max-w-[140px]">
                   <p className="truncate font-medium">{att.name}</p>
                   <p className="text-[10px] text-[var(--text-muted)]">
@@ -197,7 +183,7 @@ export function ChatInput({
               ref={fileInputRef}
               type="file"
               multiple
-              accept="image/*,.txt,.md,.json,.csv,.ts,.tsx,.js,.py,.sql,.html,.css"
+              accept=".txt,.md,.json,.csv,.ts,.tsx,.js,.jsx,.py,.sql,.html,.css,.yml,.yaml,.xml,.sh"
               className="hidden"
               onChange={(e) => {
                 if (e.target.files) {
@@ -209,8 +195,8 @@ export function ChatInput({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              aria-label="Attach files or images"
-              title="Attach image or code/text file"
+              aria-label="Attach text or code files"
+              title="Attach text or code file"
               className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
               <Paperclip className="h-4 w-4" />

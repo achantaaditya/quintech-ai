@@ -4,23 +4,26 @@ import { useCallback, useEffect, useState } from "react";
 import {
   clearGuestConversations,
   clearSupabaseConversations,
+  createServerConversation,
   deleteSupabaseConversation,
   fetchUserConversations,
   loadGuestConversations,
   saveGuestConversations,
-  upsertSupabaseConversation,
+  updateServerConversation,
 } from "@/lib/supabase/db";
 import { Conversation, QuintechModelId, UserSession } from "@/lib/types";
 import { generateId } from "@/lib/utils";
 
-export function useConversations(user: UserSession) {
+export function useConversations(
+  user: UserSession,
+  initialConversationId?: string
+) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(
     null
   );
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
 
-  // Load conversations on mount or when auth user changes
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -36,14 +39,21 @@ export function useConversations(user: UserSession) {
           );
         }
       } else {
-        const cloudConvs = await fetchUserConversations(user.id);
+        const cloudConvs = await fetchUserConversations();
         if (!cancelled) {
           setConversations(cloudConvs);
-          setActiveConversationId((prev) =>
-            prev && cloudConvs.some((c) => c.id === prev)
-              ? prev
-              : cloudConvs[0]?.id ?? null
-          );
+          setActiveConversationId((prev) => {
+            if (
+              initialConversationId &&
+              cloudConvs.some((c) => c.id === initialConversationId)
+            ) {
+              return initialConversationId;
+            }
+            if (prev && cloudConvs.some((c) => c.id === prev)) {
+              return prev;
+            }
+            return cloudConvs[0]?.id ?? null;
+          });
         }
       }
       if (!cancelled) setIsLoadingHistory(false);
@@ -52,9 +62,8 @@ export function useConversations(user: UserSession) {
     return () => {
       cancelled = true;
     };
-  }, [user.id, user.isGuest]);
+  }, [user.id, user.isGuest, initialConversationId]);
 
-  // Persist guest conversations automatically whenever conversations change
   useEffect(() => {
     if (user.isGuest && !isLoadingHistory) {
       saveGuestConversations(conversations);
@@ -79,11 +88,15 @@ export function useConversations(user: UserSession) {
       setActiveConversationId(newConv.id);
 
       if (!user.isGuest) {
-        void upsertSupabaseConversation(user.id, newConv);
+        void createServerConversation({
+          id: newConv.id,
+          title: newConv.title,
+          modelId: newConv.modelId,
+        });
       }
       return newConv;
     },
-    [user.id, user.isGuest]
+    [user.isGuest]
   );
 
   const renameConversation = useCallback(
@@ -91,21 +104,18 @@ export function useConversations(user: UserSession) {
       const clean = title.trim();
       if (!clean) return;
       const now = new Date().toISOString();
-      let updatedConv: Conversation | undefined;
 
       setConversations((prev) =>
-        prev.map((c) => {
-          if (c.id !== id) return c;
-          updatedConv = { ...c, title: clean, updatedAt: now };
-          return updatedConv;
-        })
+        prev.map((c) =>
+          c.id !== id ? c : { ...c, title: clean, updatedAt: now }
+        )
       );
 
-      if (!user.isGuest && updatedConv) {
-        void upsertSupabaseConversation(user.id, updatedConv);
+      if (!user.isGuest) {
+        void updateServerConversation(id, { title: clean });
       }
     },
-    [user.id, user.isGuest]
+    [user.isGuest]
   );
 
   const deleteConversation = useCallback(
@@ -131,9 +141,9 @@ export function useConversations(user: UserSession) {
     if (user.isGuest) {
       clearGuestConversations();
     } else {
-      void clearSupabaseConversations(user.id);
+      void clearSupabaseConversations();
     }
-  }, [user.id, user.isGuest]);
+  }, [user.isGuest]);
 
   return {
     conversations,

@@ -154,7 +154,7 @@ export function HeroLanding({
           </span>
           <span className="glass-panel inline-flex items-center gap-1.5 rounded-full px-3 py-1.5">
             <Zap className="h-3.5 w-3.5 text-cyan-400" />
-            Gemini · Claude · OpenAI Ready
+            Powered by NVIDIA Nemotron
           </span>
           <span className="glass-panel inline-flex items-center gap-1.5 rounded-full px-3 py-1.5">
             <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />

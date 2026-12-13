@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Globe, Mail, ShieldCheck, Sparkles, X } from "lucide-react";
 import {
@@ -14,6 +16,7 @@ interface AuthModalProps {
 }
 
 export function AuthModal({ open, onClose }: AuthModalProps) {
+  const router = useRouter();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -43,12 +46,14 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
         });
         if (error) throw error;
         onClose();
+        router.push("/chat");
+        router.refresh();
       } else {
         const { error } = await supabase.auth.signUp({
           email,
           password,
           options: {
-            emailRedirectTo: `${window.location.origin}/auth/callback`,
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=/chat`,
           },
         });
         if (error) throw error;
@@ -71,7 +76,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
+        redirectTo: `${window.location.origin}/auth/callback?next=/chat`,
       },
     });
     if (error) {
@@ -126,18 +131,18 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                 <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 p-4 text-xs leading-relaxed text-[var(--text-secondary)]">
                   <p className="font-semibold text-amber-300 mb-1 flex items-center gap-1.5">
                     <ShieldCheck className="h-4 w-4" />
-                    Guest Mode Active
+                    Authentication Not Configured
                   </p>
-                  Supabase keys are not configured in <code>.env.local</code> yet. You can continue using QUINTECH AI seamlessly with local browser persistence, or add{" "}
+                  Supabase keys are not configured in <code>.env.local</code> yet. Add{" "}
                   <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
-                  <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> to enable cloud sync &amp; Google sign-in.
+                  <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> to enable account login, chat, and Google sign-in.
                 </div>
                 <button
                   type="button"
                   onClick={onClose}
                   className="w-full rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 py-2.5 text-xs font-semibold text-white shadow hover:brightness-110 cursor-pointer"
                 >
-                  Continue in Guest Mode
+                  Close
                 </button>
               </div>
             ) : (
@@ -225,13 +230,13 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                       ? "Need an account? Sign up"
                       : "Already have an account? Sign in"}
                   </button>
-                  <button
-                    type="button"
+                  <Link
+                    href="/forgot-password"
                     onClick={onClose}
-                    className="hover:text-[var(--text-primary)] cursor-pointer"
+                    className="hover:text-cyan-300"
                   >
-                    Stay in Guest Mode
-                  </button>
+                    Forgot password?
+                  </Link>
                 </div>
               </div>
             )}

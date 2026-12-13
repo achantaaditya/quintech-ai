@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { TokenUsage } from "@/lib/llm/types";
 import {
+  createServerConversation,
   deleteSupabaseMessagesAfter,
-  upsertSupabaseConversation,
+  updateServerConversation,
   upsertSupabaseMessage,
 } from "@/lib/supabase/db";
 import {
@@ -25,6 +27,8 @@ interface UseChatStreamOptions {
   createConversation: (modelId?: QuintechModelId) => Conversation;
   selectedModel: QuintechModelId;
   onCompleteReply?: (messageId: string, fullText: string) => void;
+  onAfterStream?: () => void;
+  onUnauthorized?: () => void;
 }
 
 export function useChatStream({
@@ -35,6 +39,8 @@ export function useChatStream({
   createConversation,
   selectedModel,
   onCompleteReply,
+  onAfterStream,
+  onUnauthorized,
 }: UseChatStreamOptions) {
   const [aiStatus, setAiStatus] = useState<AIStatus>("idle");
   const [providerLabel, setProviderLabel] = useState<string>("Quintech Core");
@@ -60,6 +66,8 @@ export function useChatStream({
       setAiStatus("thinking");
 
       let accumulated = "";
+      let streamModelLabel: string | undefined;
+      let streamUsage: TokenUsage | null = null;
 
       try {
         const res = await fetch("/api/chat", {
@@ -78,6 +86,9 @@ export function useChatStream({
 
         if (!res.ok || !res.body) {
           const errPayload = await res.json().catch(() => ({}));
+          if (res.status === 401) {
+            onUnauthorized?.();
+          }
           throw new Error(
             errPayload.error || `Request failed with status ${res.status}`
           );
@@ -109,7 +120,10 @@ export function useChatStream({
             }
 
             if (payload.type === "meta" && typeof payload.modelLabel === "string") {
+              streamModelLabel = payload.modelLabel;
               setProviderLabel(payload.modelLabel);
+            } else if (payload.type === "usage" && payload.usage) {
+              streamUsage = payload.usage as TokenUsage;
             } else if (payload.type === "delta" && typeof payload.text === "string") {
               setAiStatus("streaming");
               accumulated += payload.text;
@@ -162,7 +176,12 @@ export function useChatStream({
         );
 
         if (!user.isGuest && finalizedMsg) {
-          void upsertSupabaseMessage(user.id, finalizedMsg);
+          void upsertSupabaseMessage({
+            ...finalizedMsg,
+            model: streamModelLabel,
+            inputTokens: streamUsage?.inputTokens ?? 0,
+            outputTokens: streamUsage?.outputTokens ?? 0,
+          });
         }
 
         onCompleteReply?.(assistantMsgId, finalContent);
@@ -212,9 +231,10 @@ export function useChatStream({
       } finally {
         setAiStatus("idle");
         abortRef.current = null;
+        onAfterStream?.();
       }
     },
-    [onCompleteReply, setConversations, user.id, user.isGuest]
+    [onAfterStream, onCompleteReply, onUnauthorized, setConversations, user.isGuest]
   );
 
   const sendMessage = useCallback(
@@ -271,13 +291,16 @@ export function useChatStream({
       );
 
       if (!user.isGuest) {
-        void upsertSupabaseConversation(user.id, {
-          ...targetConv,
+        await createServerConversation({
+          id: convId,
           title: nextTitle,
           modelId: selectedModel,
-          updatedAt: now,
         });
-        void upsertSupabaseMessage(user.id, userMsg);
+        await updateServerConversation(convId, {
+          title: nextTitle,
+          modelId: selectedModel,
+        });
+        await upsertSupabaseMessage(userMsg);
       }
 
       await streamReply(convId, updatedHistory, selectedModel, assistantMsgId);
@@ -289,7 +312,6 @@ export function useChatStream({
       selectedModel,
       setConversations,
       streamReply,
-      user.id,
       user.isGuest,
     ]
   );
@@ -306,7 +328,7 @@ export function useChatStream({
       const targetMsg = conv.messages[idx];
 
       if (!user.isGuest) {
-        void deleteSupabaseMessagesAfter(conv.id, targetMsg.createdAt);
+        await deleteSupabaseMessagesAfter(conv.id, targetMsg.createdAt);
       }
 
       const freshAssistantId = generateId();
@@ -361,9 +383,11 @@ export function useChatStream({
         content: clean,
       };
 
-      if (!user.isGuest && conv.messages[idx + 1]) {
-        void deleteSupabaseMessagesAfter(conv.id, conv.messages[idx + 1].createdAt);
-        void upsertSupabaseMessage(user.id, editedUserMsg);
+      if (!user.isGuest) {
+        if (conv.messages[idx + 1]) {
+          await deleteSupabaseMessagesAfter(conv.id, conv.messages[idx + 1].createdAt);
+        }
+        await upsertSupabaseMessage(editedUserMsg);
       }
 
       const assistantMsgId = generateId();
@@ -399,7 +423,6 @@ export function useChatStream({
       selectedModel,
       setConversations,
       streamReply,
-      user.id,
       user.isGuest,
     ]
   );
@@ -419,10 +442,10 @@ export function useChatStream({
       );
 
       if (!user.isGuest && updatedMsg) {
-        void upsertSupabaseMessage(user.id, updatedMsg);
+        void upsertSupabaseMessage(updatedMsg);
       }
     },
-    [setConversations, user.id, user.isGuest]
+    [setConversations, user.isGuest]
   );
 
   return {

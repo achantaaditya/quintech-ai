@@ -1,11 +1,6 @@
 import { Attachment, QuintechModelId } from "@/lib/types";
 
-export type LLMProviderName =
-  | "gemini"
-  | "anthropic"
-  | "openai"
-  | "nvidia"
-  | "demo";
+export type LLMProviderName = "nvidia" | "demo";
 
 export interface IncomingMessage {
   role: "user" | "assistant";
@@ -19,8 +14,16 @@ export interface StreamChatOptions {
   signal: AbortSignal;
 }
 
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimated: boolean;
+}
+
 export type SSEChunk =
   | { type: "meta"; provider: LLMProviderName; modelLabel: string }
   | { type: "delta"; text: string }
+  | { type: "usage"; usage: TokenUsage }
   | { type: "done" }
   | { type: "error"; message: string };

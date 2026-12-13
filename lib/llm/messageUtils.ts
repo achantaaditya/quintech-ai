@@ -9,11 +9,3 @@ export function buildMessageTextWithTextAttachments(msg: IncomingMessage): strin
     .join("");
   return `${msg.content}${appendix}`;
 }
-
-export function parseBase64DataUrl(
-  dataUrl: string
-): { mimeType: string; data: string } | null {
-  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-  if (!match) return null;
-  return { mimeType: match[1], data: match[2] };
-}

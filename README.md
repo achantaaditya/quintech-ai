@@ -1,112 +1,161 @@
 # QUINTECH AI
 
-**QUINTECH AI** is an immersive 3D cosmic AI chatbot experience built by **Quintech Technologies**. Combining the clarity and speed of Claude/ChatGPT with a reactive Three.js / React Three Fiber universe, custom GLSL plasma shaders, glassmorphic surfaces, and provider-agnostic SSE streaming.
+**QUINTECH AI** is an immersive 3D cosmic AI workspace built by **Quintech Technologies**, powered by **NVIDIA Nemotron**. It combines a reactive Three.js / React Three Fiber universe and custom GLSL plasma shaders with Supabase authentication, atomic quota enforcement, cloud chat persistence, private Supabase Storage, Document Studios (PDF, DOCX, XLSX, PPTX), optional Image Studio, secure File Upload & Analysis, a User Dashboard, and an Admin Control Panel.
 
 ---
 
-## Key Features
+## Key Capabilities
 
 - **3D Cosmic Environment & Reactive AI Core**
-  - Custom GLSL vertex & fragment shaders for the **Quintech AI Core** with animated 3D simplex noise, Fresnel rim luminescence, crystalline geodesic cage, orbital gyro rings, and particle streams.
-  - Real-time state reactivity: gentle idle pulse, high-energy violet/gold flux while **thinking**, and cyan harmonic ripples while **streaming**.
-  - Smooth cinematic camera fly-through from the 3D Hero showcase (`QUINTECH AI` 3D typography + parallax) into the Chat workspace.
-  - Performance safeguards: lazy-loaded WebGL bundle (`ssr: false`), DPR capping, Low/Medium/High quality presets, and automatic 2D cosmic fallback when `prefers-reduced-motion` is enabled or WebGL is unavailable.
+  - Custom GLSL vertex & fragment shaders for the **Quintech AI Core** (`3d/`) with geodesic wireframe, orbital rings, parallax Hero showcase (`QUINTECH AI` 3D typography), and real-time thinking/streaming reactivity.
+  - Performance safeguards: dynamic client WebGL loading (`ssr: false`), pixel-ratio capping, Low/Medium/High quality tiers, and automatic 2D cosmic fallback for reduced motion or non-WebGL browsers.
 
-- **Full-Featured AI Chat Experience**
-  - Real-time SSE token streaming with abort/stop support.
-  - Full GitHub-Flavored Markdown rendering with syntax-highlighted code blocks, language badges, one-click Copy, and XSS sanitization.
-  - Conversation sidebar: New Chat, real-time search (`Ctrl+K` / `⌘K`), inline rename, delete, and responsive mobile drawer.
-  - Message actions: Copy, Regenerate, Edit & Resend user messages, Thumbs Up/Down feedback, and Text-to-Speech readout.
-  - Multimodal attachments: Drag-and-drop or file picker for images and source/text files.
-  - Voice input via the Web Speech API.
-  - Personas / Models (`Quintech Pro`, `Quintech Fast`, `Quintech Architect`, `Quintech Oracle`) wired to configurable server-side foundation models.
-  - Cosmic Dark (default) & Aurora Light themes, typography scale, and Settings modal.
+- **Authenticated AI Chat Workspace (`/chat`)**
+  - Powered exclusively by **NVIDIA Nemotron** (`/api/chat`) over SSE with abort support, live token usage accounting, full GFM Markdown, syntax highlighting, XSS sanitization (`rehype-sanitize`), voice input (Web Speech API), text-to-speech playback, and text/code attachments.
+  - Persistent cloud conversations & messages in Supabase Postgres (with server-side ownership checks).
 
-- **Provider-Agnostic Backend & Supabase Persistence**
-  - Switch between **NVIDIA Nemotron**, **Google Gemini**, **Anthropic Claude**, and **OpenAI** via server environment variables only—zero API keys exposed to the browser.
-  - Includes a built-in **Quintech Demo Core** streaming mode when no external LLM key is configured so the app works immediately out of the box.
-  - **Supabase (Postgres + Auth)** support for Email/Password and Google OAuth sign-in with strict Row-Level Security (RLS), plus automatic Guest Mode via `localStorage`.
+- **Document Studios (`/studios`)**
+  - **PDF Studio** (`/studios/pdf`): reports, resumes, proposals, invoices, documentation (`pdf-lib`).
+  - **DOCX Studio** (`/studios/docx`): structured sections, tables, headers/footers, page numbers (`docx`).
+  - **XLSX Studio** (`/studios/xlsx`): multi-sheet workbooks, allowlisted Excel formulas (`SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `ROUND`, `IF`), automatic summary sheets (`exceljs`).
+  - **PPTX Studio** (`/studios/pptx`): pitch, business, and education decks (`pptxgenjs`).
+  - Every Studio validates Nemotron JSON output with Zod before in-memory rendering, stores files in private Supabase Storage, records metadata in `generated_files`, and serves short-lived signed download URLs.
+
+- **Optional Image Studio (`/studios/image`)**
+  - Disabled safely by default (`IMAGE_PROVIDER=none`). Supports **NVIDIA GenAI NIM** (`https://ai.api.nvidia.com/v1/genai`) or **Stability AI** via server-only `IMAGE_API_KEY`, optional Nemotron prompt refinement, quota tracking, preview, and private storage history.
+
+- **File Upload & Analysis (`/studios/analyze`)**
+  - Accepts PDF, DOCX, TXT, CSV, XLSX, and PPTX (up to 10 MB) with magic-byte/archive content validation (`unpdf`, `jszip`, `exceljs`), private storage upload, ownership checks, explicit API transfer consent notice, and NVIDIA Nemotron summarization, Q&A, table extraction, and executive reports.
+
+- **Dashboard, Quotas & Admin Area (`/dashboard`, `/account`, `/admin`)**
+  - Atomic Postgres UTC daily & monthly quota engine (`reserve_usage`, `commit_usage`, `release_usage`) with automatic refunds on failures/aborts and durable Postgres burst rate limiting.
+  - Admin console (`/admin`) protected via `Proxy` middleware and server-side `public.admin_users` verification: user search, plan changes (`free`/`pro`), suspension/reactivation, live plan limit overrides, NVIDIA/Supabase/Storage health checks, and immutable `admin_audit_log` tracking.
 
 ---
 
-## Quick Start
+## Prerequisites & Local Development
 
-```bash
-npm install
-cp .env.example .env.local
-npm run dev
-```
+1. Install dependencies using the pinned lockfile:
+   ```bash
+   npm ci
+   cp .env.example .env.local
+   ```
+2. Configure `.env.local` (never commit `.env` or `.env.local`).
+3. Start the development server:
+   ```bash
+   npm run dev
+   ```
+   Open [http://localhost:3000](http://localhost:3000).
 
-Open [http://localhost:3000](http://localhost:3000).
+> **Development vs. Production Fallback:** When `NVIDIA_API_KEY` is unset in `development`, chat and document studios run with **Quintech Demo Core** so UI flows can be exercised locally. In `production`, missing `NVIDIA_API_KEY` returns a strict `503 Service not configured` response.
 
 ---
 
 ## Environment Variables
 
-Configure these in `.env.local` (and in Vercel Project Settings for production):
-
-| Variable | Required | Description |
-| --- | --- | --- |
-| `LLM_PROVIDER` | No | `auto` (default), `nvidia`, `gemini`, `anthropic`, or `openai` |
-| `NVIDIA_API_KEY` | No | Server-side NVIDIA NIM API key |
-| `NVIDIA_BASE_URL` | No | OpenAI-compatible NVIDIA endpoint (default: `https://integrate.api.nvidia.com/v1`) |
-| `NVIDIA_MODEL_PRO` | No | Pro / Architect / Oracle model (default: `nvidia/nemotron-3-ultra-550b-a55b`) |
-| `NVIDIA_MODEL_FAST` | No | Fast tier model (e.g. `nvidia/nemotron-3-nano-30b-a3b`) |
-| `GEMINI_API_KEY` | No | Server-side Google Gemini API key |
-| `GEMINI_MODEL_FAST` | No | Fast tier model (default: `gemini-2.5-flash`) |
-| `GEMINI_MODEL_PRO` | No | Pro tier model (default: `gemini-2.5-pro`) |
-| `ANTHROPIC_API_KEY` | No | Server-side Anthropic Claude API key |
-| `ANTHROPIC_MODEL_FAST` | No | Fast tier model (default: `claude-3-5-haiku-latest`) |
-| `ANTHROPIC_MODEL_PRO` | No | Pro tier model (default: `claude-3-7-sonnet-latest`) |
-| `OPENAI_API_KEY` | No | Server-side OpenAI API key |
-| `OPENAI_MODEL_FAST` | No | Fast tier model (default: `gpt-4o-mini`) |
-| `OPENAI_MODEL_PRO` | No | Pro tier model (default: `gpt-4o`) |
-| `NEXT_PUBLIC_SUPABASE_URL` | No | Supabase project URL (enables cloud auth & history) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | No | Supabase publishable / anon key |
-| `NEXT_PUBLIC_APP_URL` | No | Canonical URL (e.g. `https://quintech-ai.vercel.app`) |
-| `RATE_LIMIT_MAX_REQUESTS` | No | Requests per window per IP (default: `30`) |
-| `RATE_LIMIT_WINDOW_MS` | No | Rate limit window in ms (default: `60000`) |
+| Variable | Scope | Required | Description |
+| --- | --- | --- | --- |
+| `NVIDIA_API_KEY` | Server only | Yes (Prod) | NVIDIA NIM inference API key (`nvapi-...`) |
+| `NVIDIA_BASE_URL` | Server only | No | OpenAI-compatible NVIDIA base URL (default: `https://integrate.api.nvidia.com/v1`) |
+| `NVIDIA_MODEL_FAST` | Server only | No | Model for Quintech Fast (verify active IDs at `build.nvidia.com`) |
+| `NVIDIA_MODEL_PRO` | Server only | No | Model for Quintech Pro / Architect / Oracle (default: `nvidia/nemotron-3-ultra-550b-a55b`) |
+| `NVIDIA_MAX_TOKENS` | Server only | No | Max completion tokens (default: `8192`) |
+| `NVIDIA_TIMEOUT_MS` | Server only | No | Request timeout in ms (default: `90000`) |
+| `IMAGE_PROVIDER` | Server only | No | `none` (default), `nvidia`, or `stability` |
+| `IMAGE_API_KEY` | Server only | Optional | Image provider API key (required when `IMAGE_PROVIDER` != `none`) |
+| `IMAGE_BASE_URL` | Server only | No | Default: `https://ai.api.nvidia.com/v1/genai` |
+| `IMAGE_MODEL` | Server only | No | Default: `black-forest-labs/flux.1-dev` |
+| `NEXT_PUBLIC_SUPABASE_URL` | Public + Server | Yes | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public + Server | Yes | Supabase anon / publishable key |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Server only** | Yes | Supabase service role key (used strictly on the server for quota RPCs, storage admin, and admin APIs) |
+| `NEXT_PUBLIC_APP_URL` | Public + Server | Recommended | Canonical deployment URL (e.g. `https://your-app.vercel.app`) |
+| `RATE_LIMIT_MAX_REQUESTS` | Server only | No | Max burst requests per window per IP/user (default: `30`) |
+| `RATE_LIMIT_WINDOW_MS` | Server only | No | Burst rate limit window in ms (default: `60000`) |
 
 ---
 
-## Supabase Setup (Database & Auth)
+## Supabase Setup (Database, RLS, Auth & Storage)
 
-1. Create a project at [supabase.com](https://supabase.com).
-2. Open the **SQL Editor** in your Supabase Dashboard and execute the full contents of [`supabase/schema.sql`](./supabase/schema.sql):
-   - Creates `public.profiles`, `public.conversations`, and `public.messages` tables.
-   - Adds performance indexes on `(user_id, updated_at desc)` and `(conversation_id, created_at asc)`.
-   - Enables Row-Level Security (RLS) on every table using `TO authenticated` and `(select auth.uid()) = user_id`.
-   - Sets up `updated_at` triggers and automatic profile creation on user signup.
-3. In **Authentication → Providers**, enable **Email** and optionally **Google** (add `https://your-domain.com/auth/callback` and `http://localhost:3000/auth/callback` to Redirect URLs).
-4. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` to `.env.local`.
+1. Create a new Supabase project (use a dedicated dev project first; never run unreviewed migrations on production).
+2. Apply all versioned SQL migrations in order (via Supabase CLI `supabase db push` or Supabase Dashboard **SQL Editor**):
+   - [`supabase/migrations/20261211000001_initial_schema.sql`](./supabase/migrations/20261211000001_initial_schema.sql) — `profiles`, `conversations`, `messages`, ownership RLS, signup trigger
+   - [`supabase/migrations/20261213000001_plans_quotas_files_admin.sql`](./supabase/migrations/20261213000001_plans_quotas_files_admin.sql) — `plans`, `plan_limits`, `user_subscriptions`, `usage_counters`, `usage_events`, `generated_files`, `admin_users`, `admin_audit_log`, column protection trigger
+   - [`supabase/migrations/20261213000002_atomic_quotas_and_rate_limit.sql`](./supabase/migrations/20261213000002_atomic_quotas_and_rate_limit.sql) — `rate_limits`, `reserve_usage`, `commit_usage`, `release_usage`, `check_rate_limit`
+   - [`supabase/migrations/20261213000003_private_storage_buckets.sql`](./supabase/migrations/20261213000003_private_storage_buckets.sql) — private buckets (`generated-documents`, `generated-images`, `uploaded-documents`) + `storage.objects` owner RLS
+3. Run [`supabase/seed.sql`](./supabase/seed.sql) to populate default `free` and `pro` plan quotas.
+4. **Authentication & Email Settings:**
+   - Enable **Email** provider (enable email confirmation for production).
+   - Set **Site URL** to your `NEXT_PUBLIC_APP_URL`.
+   - Add Redirect URLs:
+     - `http://localhost:3000/auth/callback`
+     - `http://localhost:3000/auth/confirm`
+     - `https://your-domain.com/auth/callback`
+     - `https://your-domain.com/auth/confirm`
+
+### Google OAuth Setup
+1. Create an OAuth 2.0 Client ID (Web Application) in Google Cloud Console.
+2. Set its Authorized Redirect URI to `https://<your-project-ref>.supabase.co/auth/v1/callback`.
+3. In Supabase Dashboard → **Authentication → Providers → Google**, enable Google and paste your Client ID and Client Secret.
 
 ---
 
-## Deploying to Vercel
+## NVIDIA API & Image Studio Setup
 
-1. Push this repository to GitHub, GitLab, or Bitbucket.
-2. Import the project into [Vercel](https://vercel.com/new).
-3. Add your desired environment variables from `.env.example` under **Project Settings → Environment Variables**.
-4. Click **Deploy**. Next.js App Router SSE routes (`/api/chat`) use the Node.js runtime with streaming enabled out of the box.
+1. Create an API key on [build.nvidia.com](https://build.nvidia.com) (`nvapi-...`).
+2. Set `NVIDIA_API_KEY` in `.env.local` (server-side only).
+3. Verify the active Nemotron model IDs on NVIDIA NIM (`NVIDIA_MODEL_PRO`, `NVIDIA_MODEL_FAST`), since NVIDIA periodically deprecates older model revisions.
+4. *(Optional)* To enable Image Studio, set `IMAGE_PROVIDER=nvidia`, `IMAGE_API_KEY=<nvapi-or-provider-key>`, `IMAGE_BASE_URL=https://ai.api.nvidia.com/v1/genai`, and `IMAGE_MODEL=black-forest-labs/flux.1-dev` (or switch to `IMAGE_PROVIDER=stability` with a Stability AI key). Review NVIDIA NIM / Stability acceptable-use policies before exposing image generation to end users.
 
 ---
 
-## Architecture
+## First Admin Bootstrap
 
-```
-├── 3d/                  # R3F SceneCanvas, AICore, HeroLogo3D, CosmicStarfield, GLSL shaders, 2D fallback
-├── app/
-│   ├── api/chat/        # Rate-limited, sanitized SSE streaming endpoint
-│   ├── api/health/      # Provider & Supabase capability check
-│   └── auth/callback/   # Supabase OAuth PKCE callback route
-├── components/
-│   ├── chat/            # ChatWorkspace, ChatInput, MessageBubble, MarkdownRenderer, SuggestedPrompts
-│   ├── layout/          # HeroLanding, Sidebar, HeaderBar
-│   ├── modals/          # SettingsModal, AuthModal, SearchModal
-│   └── ui/              # GlassPanel
-├── hooks/               # useConversations, useChatStream, useSpeech, useSettings, useDeviceTier
-├── lib/
-│   ├── llm/             # Provider-agnostic streaming adapters + input sanitizer + rate limiter
-│   └── supabase/        # Browser/Server SSR clients + dual cloud/guest persistence layer
-└── supabase/schema.sql  # Postgres tables, indexes, triggers, and RLS policies
-```
+Quintech AI never auto-promotes the first signed-up user. After registering your owner account, grant admin access manually:
+
+1. **One-time Node script** (requires `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`):
+   ```bash
+   node scripts/bootstrap-admin.mjs --email owner@example.com --role super_admin
+   ```
+2. **Or via Supabase SQL Editor:**
+   ```sql
+   insert into public.admin_users (user_id, role)
+   select id, 'super_admin' from auth.users where email = 'owner@example.com'
+   on conflict (user_id) do nothing;
+   ```
+
+---
+
+## Vercel Deployment Checklist
+
+1. Import the repository into [Vercel](https://vercel.com/new).
+2. Set every required environment variable in **Project Settings → Environment Variables** (`NVIDIA_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_APP_URL`, plus optional `IMAGE_*` vars).
+3. Ensure `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` belong to your production Supabase instance (with migrations + seed applied).
+4. Add your production domain `/auth/callback` and `/auth/confirm` URLs in Supabase Redirect URLs.
+5. Deploy (`npm run build` / Vercel Next.js builder). All SSE and file endpoints specify `runtime = "nodejs"`.
+
+---
+
+## Features Requiring Extra API Keys or Paid Tiers
+
+- **Live NVIDIA Nemotron Chat, Studios JSON & File Analysis:** requires `NVIDIA_API_KEY` (NVIDIA NIM free/developer credits or enterprise inference tier).
+- **Image Studio (`/studios/image`):** requires enabling `IMAGE_PROVIDER=nvidia` or `stability` with an `IMAGE_API_KEY` (NVIDIA NIM image credits or Stability AI paid API credits).
+- **Authentication, Quotas, Cloud History, Private Storage & Admin Console:** requires a Supabase project (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`); high traffic or large private storage volumes require Supabase Pro.
+- **Google OAuth:** requires Google Cloud OAuth 2.0 credentials configured inside Supabase Auth.
+- **Production Hosting & Higher Timeouts:** 30–90s LLM streaming and multi-sheet/document generation benefit from Vercel Pro serverless function timeouts if long Nemotron prompts are used.
+
+---
+
+## Security Architecture & Verification
+
+- **Database RLS & Column Guards:** RLS enabled on every application and storage table; users cannot mutate `profiles.plan`, `profiles.status`, `admin_users`, `plan_limits`, or `admin_audit_log`.
+- **Server-Side Authorization:** `proxy.ts` gates `/chat`, `/dashboard`, `/account`, `/studios/*`, `/admin`; every route re-verifies JWT via `supabase.auth.getUser()` and checks `profiles.status !== 'suspended'`.
+- **HTTP Security Headers:** Configured in [`next.config.ts`](./next.config.ts) (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `X-DNS-Prefetch-Control`).
+- **Verification Scripts** (uses local PostgreSQL 17, Node, and Next.js):
+  ```bash
+  bash scripts/verify-all.sh
+  ```
+  Individual suites:
+  - `bash scripts/test-rls.sh` — multi-user RLS isolation & privilege escalation protection
+  - `bash scripts/test-quotas.sh` — atomic quotas, concurrent reservation race test, refund on failure, burst rate limiter
+  - `bash scripts/test-storage-rls.sh` — private bucket path enforcement & cross-user storage isolation
+  - `bash scripts/test-admin.sh` — non-admin table/mutation denial & `ACCOUNT_SUSPENDED` enforcement

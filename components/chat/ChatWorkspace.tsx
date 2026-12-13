@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, ArrowDown, Sparkles } from "lucide-react";
+import type { FeatureQuotaSummary } from "@/lib/quota/summary";
 import {
   AIStatus,
   Attachment,
@@ -30,6 +32,7 @@ interface ChatWorkspaceProps {
   speakingMessageId: string | null;
   onToggleListening: () => void;
   onToggleSpeak: (messageId: string, text: string) => void;
+  chatQuota?: FeatureQuotaSummary | null;
 }
 
 export function ChatWorkspace({
@@ -49,6 +52,7 @@ export function ChatWorkspace({
   speakingMessageId,
   onToggleListening,
   onToggleSpeak,
+  chatQuota,
 }: ChatWorkspaceProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
@@ -98,7 +102,7 @@ export function ChatWorkspace({
               How can Quintech illuminate your work?
             </h2>
             <p className="mt-2.5 max-w-lg text-sm text-[var(--text-secondary)]">
-              Ask anything, drop code or images, or ignite a prompt card below. Watch the 3D core respond to every thought.
+              Ask anything, drop code or text files, or ignite a prompt card below. Watch the 3D core respond to every thought.
             </p>
 
             <div className="mt-8 w-full">
@@ -150,6 +154,27 @@ export function ChatWorkspace({
 
       {/* Composer Dock */}
       <div className="px-3 sm:px-6 pb-4 pt-2">
+        {chatQuota?.limitReached && (
+          <div
+            role="status"
+            className="mx-auto mb-2.5 flex max-w-3xl items-center justify-between gap-3 rounded-2xl border border-amber-400/45 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+              <span>
+                {chatQuota.dailyRemaining === 0
+                  ? `Daily chat limit reached (${chatQuota.dailyLimit}/${chatQuota.dailyLimit}). Resets at 00:00 UTC.`
+                  : `Monthly chat limit reached (${chatQuota.monthlyLimit}/${chatQuota.monthlyLimit}).`}
+              </span>
+            </div>
+            <Link
+              href="/dashboard"
+              className="shrink-0 font-semibold text-cyan-300 hover:text-cyan-200 underline underline-offset-2"
+            >
+              View Dashboard
+            </Link>
+          </div>
+        )}
         <ChatInput
           value={draftInput}
           onChange={onDraftChange}

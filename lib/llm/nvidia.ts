@@ -1,10 +1,17 @@
 import { getModelById } from "@/lib/models";
 import { buildMessageTextWithTextAttachments } from "./messageUtils";
-import { SSEChunk, StreamChatOptions } from "./types";
+import { SSEChunk, StreamChatOptions, TokenUsage } from "./types";
 
 const DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
 const DEFAULT_NVIDIA_MODEL_PRO = "nvidia/nemotron-3-ultra-550b-a55b";
-const NVIDIA_REQUEST_TIMEOUT_MS = 90_000;
+const DEFAULT_NVIDIA_MODEL_FAST = "nvidia/nemotron-3-super-120b-a12b";
+const DEFAULT_NVIDIA_MAX_TOKENS = 8192;
+const DEFAULT_NVIDIA_TIMEOUT_MS = 90_000;
+
+function estimateTokens(charCount: number): number {
+  if (charCount <= 0) return 0;
+  return Math.max(1, Math.ceil(charCount / 4));
+}
 
 function formatNvidiaHttpError(
   status: number,
@@ -23,8 +30,11 @@ function formatNvidiaHttpError(
   if (status === 429) {
     return "NVIDIA API rate limit reached (429). Please pause briefly and try again.";
   }
+  if (status === 503) {
+    return "NVIDIA inference service is temporarily unavailable (503). Please retry shortly.";
+  }
   if (status >= 500) {
-    return `NVIDIA inference service is temporarily unavailable (${status}). Please try again shortly.`;
+    return `NVIDIA inference service encountered a server error (${status}). Please try again shortly.`;
   }
   const snippet = rawBody.replace(/\s+/g, " ").trim().slice(0, 180);
   return snippet
@@ -33,7 +43,7 @@ function formatNvidiaHttpError(
 }
 
 /**
- * Streams a chat completion from NVIDIA's OpenAI-compatible NIM API (Nemotron).
+ * Streams a chat completion from NVIDIA's NIM Chat Completions API (Nemotron).
  * Reasoning fields (`reasoning_content` / `reasoning`) and optional leading
  * `<think>...</think>` blocks are suppressed so only final answer text streams.
  */
@@ -43,7 +53,7 @@ export async function* streamNvidia(
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) {
     throw new Error(
-      "NVIDIA_API_KEY is not configured on the server. Add it to .env.local to use NVIDIA Nemotron."
+      "Service not configured: NVIDIA_API_KEY is missing on the server."
     );
   }
 
@@ -52,11 +62,22 @@ export async function* streamNvidia(
   ).replace(/\/+$/, "");
 
   const modelConfig = getModelById(options.modelId);
-  const proModel = process.env.NVIDIA_MODEL_PRO || DEFAULT_NVIDIA_MODEL_PRO;
   const nvidiaModel =
     modelConfig.tier === "fast"
-      ? process.env.NVIDIA_MODEL_FAST || proModel
-      : proModel;
+      ? process.env.NVIDIA_MODEL_FAST || DEFAULT_NVIDIA_MODEL_FAST
+      : process.env.NVIDIA_MODEL_PRO || DEFAULT_NVIDIA_MODEL_PRO;
+
+  const rawMaxTokens = Number(process.env.NVIDIA_MAX_TOKENS);
+  const maxTokens =
+    Number.isFinite(rawMaxTokens) && rawMaxTokens > 0
+      ? Math.floor(rawMaxTokens)
+      : DEFAULT_NVIDIA_MAX_TOKENS;
+
+  const rawTimeout = Number(process.env.NVIDIA_TIMEOUT_MS);
+  const timeoutMs =
+    Number.isFinite(rawTimeout) && rawTimeout > 0
+      ? Math.floor(rawTimeout)
+      : DEFAULT_NVIDIA_TIMEOUT_MS;
 
   yield {
     type: "meta",
@@ -66,36 +87,23 @@ export async function* streamNvidia(
 
   const messages = [
     { role: "system", content: modelConfig.systemPrompt },
-    ...options.messages.map((m) => {
-      const hasImages = (m.attachments ?? []).some((a) => Boolean(a.dataUrl));
-      if (!hasImages) {
-        return {
-          role: m.role,
-          content: buildMessageTextWithTextAttachments(m),
-        };
-      }
-      const blocks: Array<Record<string, unknown>> = [
-        { type: "text", text: buildMessageTextWithTextAttachments(m) },
-      ];
-      for (const att of m.attachments ?? []) {
-        if (att.dataUrl) {
-          blocks.push({
-            type: "image_url",
-            image_url: { url: att.dataUrl },
-          });
-        }
-      }
-      return { role: m.role, content: blocks };
-    }),
+    ...options.messages.map((m) => ({
+      role: m.role,
+      content: buildMessageTextWithTextAttachments(m),
+    })),
   ];
 
-  // Combine caller abort signal with an explicit request timeout
+  const inputChars = messages.reduce((sum, m) => sum + m.content.length, 0);
+  let outputChars = 0;
+  let reportedUsage: TokenUsage | null = null;
+
+  // Combine caller abort signal with configurable request timeout
   const timeoutController = new AbortController();
   let timedOut = false;
   const timeoutId = setTimeout(() => {
     timedOut = true;
     timeoutController.abort();
-  }, NVIDIA_REQUEST_TIMEOUT_MS);
+  }, timeoutMs);
 
   const onCallerAbort = () => timeoutController.abort();
   options.signal.addEventListener("abort", onCallerAbort, { once: true });
@@ -110,7 +118,9 @@ export async function* streamNvidia(
       body: JSON.stringify({
         model: nvidiaModel,
         messages,
+        max_tokens: maxTokens,
         stream: true,
+        stream_options: { include_usage: true },
       }),
       signal: timeoutController.signal,
     });
@@ -151,6 +161,30 @@ export async function* streamNvidia(
           continue;
         }
 
+        const usageObj = parsed.usage as
+          | {
+              prompt_tokens?: unknown;
+              completion_tokens?: unknown;
+              total_tokens?: unknown;
+            }
+          | null
+          | undefined;
+        if (
+          usageObj &&
+          typeof usageObj.prompt_tokens === "number" &&
+          typeof usageObj.completion_tokens === "number"
+        ) {
+          reportedUsage = {
+            inputTokens: usageObj.prompt_tokens,
+            outputTokens: usageObj.completion_tokens,
+            totalTokens:
+              typeof usageObj.total_tokens === "number"
+                ? usageObj.total_tokens
+                : usageObj.prompt_tokens + usageObj.completion_tokens,
+            estimated: false,
+          };
+        }
+
         const choices = parsed.choices as
           | Array<{ delta?: { content?: unknown } }>
           | undefined;
@@ -181,12 +215,16 @@ export async function* streamNvidia(
                 .slice(closeIdx + "</think>".length)
                 .replace(/^\s+/, "");
               pendingTagBuffer = "";
-              if (after) yield { type: "delta", text: after };
+              if (after) {
+                outputChars += after.length;
+                yield { type: "delta", text: after };
+              }
             }
             continue;
           } else {
             const flush = pendingTagBuffer;
             pendingTagBuffer = "";
+            outputChars += flush.length;
             yield { type: "delta", text: flush };
             continue;
           }
@@ -201,20 +239,40 @@ export async function* streamNvidia(
               .slice(closeIdx + "</think>".length)
               .replace(/^\s+/, "");
             pendingTagBuffer = "";
-            if (after) yield { type: "delta", text: after };
+            if (after) {
+              outputChars += after.length;
+              yield { type: "delta", text: after };
+            }
           } else if (pendingTagBuffer.length > 32) {
-            // Keep only tail characters needed to detect closing </think> tag
             pendingTagBuffer = pendingTagBuffer.slice(-16);
           }
           continue;
         }
 
+        outputChars += deltaContent.length;
         yield { type: "delta", text: deltaContent };
       }
     }
 
     if (!checkedOpeningTag && pendingTagBuffer) {
+      outputChars += pendingTagBuffer.length;
       yield { type: "delta", text: pendingTagBuffer };
+    }
+
+    if (reportedUsage) {
+      yield { type: "usage", usage: reportedUsage };
+    } else {
+      const estIn = estimateTokens(inputChars);
+      const estOut = estimateTokens(outputChars);
+      yield {
+        type: "usage",
+        usage: {
+          inputTokens: estIn,
+          outputTokens: estOut,
+          totalTokens: estIn + estOut,
+          estimated: true,
+        },
+      };
     }
   } catch (err) {
     if (options.signal.aborted) {

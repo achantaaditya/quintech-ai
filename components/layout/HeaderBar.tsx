@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ChevronDown,
+  LayoutDashboard,
   Menu,
   Moon,
   Search,
@@ -11,6 +13,7 @@ import {
   Sun,
 } from "lucide-react";
 import { getModelById, QUINTECH_MODELS } from "@/lib/models";
+import type { FeatureQuotaSummary } from "@/lib/quota/summary";
 import { AIStatus, QuintechModelId, ThemeMode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +27,7 @@ interface HeaderBarProps {
   onToggleTheme: () => void;
   onOpenSearch: () => void;
   onOpenSettings: () => void;
+  chatQuota?: FeatureQuotaSummary | null;
 }
 
 const STATUS_LABEL: Record<AIStatus, { text: string; dotClass: string }> = {
@@ -51,6 +55,7 @@ export function HeaderBar({
   onToggleTheme,
   onOpenSearch,
   onOpenSettings,
+  chatQuota,
 }: HeaderBarProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -157,6 +162,26 @@ export function HeaderBar({
 
       {/* Right Telemetry & Actions */}
       <div className="flex items-center gap-2">
+        {chatQuota && (
+          <Link
+            href="/dashboard"
+            title="View daily and monthly quotas"
+            className={cn(
+              "hidden sm:inline-flex glass-panel h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-medium transition hover:border-cyan-400/50",
+              chatQuota.limitReached
+                ? "border-amber-400/50 text-amber-300"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            )}
+          >
+            <LayoutDashboard className="h-3.5 w-3.5 text-cyan-400" />
+            <span>
+              {chatQuota.limitReached
+                ? "Limit Reached"
+                : `${chatQuota.dailyRemaining}/${chatQuota.dailyLimit} left`}
+            </span>
+          </Link>
+        )}
+
         <div
           aria-live="polite"
           className="hidden lg:inline-flex glass-panel h-9 items-center gap-2 rounded-xl px-3 text-xs text-[var(--text-secondary)]"
