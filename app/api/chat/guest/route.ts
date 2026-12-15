@@ -11,6 +11,7 @@ import {
 } from "@/lib/quota/guest";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 function getClientIp(req: Request): string {

@@ -122,28 +122,20 @@ Never auto-promote users. After you register your production account through `/r
 ## 4. Vercel Deployment & Technical Audit
 
 ### 4.1 Import & Region Settings
-- **Repository:** `achantaaditya/quintech-ai`, **Framework Preset:** Next.js, **Production Branch:** `main`.
-- **Functions Region:** Configure **`Mumbai, India (bom1)`** in **Project Settings → Functions** to co-locate compute with Supabase `ap-south-1`. (Note: Vercel Hobby supports 1 function region; Pro supports up to 5.)
-- **Preview Protection:** Enable **Vercel Authentication** under **Project Settings → Deployment Protection** for Preview deployments.
+- **Repository:** `achantaaditya/quintech-ai`, **Framework Preset:** Next.js (`24.x`, Fluid Compute ON), **Production Branch:** `main`.
+- **Functions Region:** [`vercel.json`](./vercel.json) pins `"regions": ["bom1"]` (Mumbai) to co-locate compute with Supabase `ap-south-1` (works as the 1 configured region on Vercel Hobby).
+- **Preview Protection:** **Vercel SSO Protection** (`all_except_custom_domains`) and **Git Fork Protection** are enabled; keep Preview scope free of production Supabase keys.
 
-### 4.2 Function `maxDuration` Audit
-All heavy endpoints export `export const runtime = "nodejs";` (`app/api/chat`, `/api/studios/{pdf,docx,xlsx,pptx,image}`, `/api/files/{upload,analyze}`), and none currently pin `maxDuration`.
-- **Current Vercel Plan Limits:**
-  - **Hobby:** default/max **300s** with Fluid Compute (historically lower without Fluid Compute).
-  - **Pro / Enterprise:** configurable up to **800s** (extended **1,800s** with Fluid Compute).
-- **Recommended explicit `maxDuration` values** (safe on both Hobby and Pro):
-  - `app/api/chat/route.ts`: `export const maxDuration = 120;` (streams tokens via SSE; covers `NVIDIA_TIMEOUT_MS=90000` + DB commit/release)
-  - `app/api/studios/{pdf,docx,xlsx,pptx,image}/route.ts`: `export const maxDuration = 120;` (PPTX, multi-sheet XLSX, and Image NIM calls can take 20–90s)
-  - `app/api/files/analyze/route.ts`: `export const maxDuration = 120;` (downloads from Storage + text extraction + Nemotron analysis)
-  - `app/api/files/upload/route.ts`: `export const maxDuration = 60;`
+### 4.2 Function `maxDuration` Configuration
+Every heavy endpoint configures explicit `maxDuration` (well within Vercel Hobby's **300s** Fluid Compute cap):
+- `app/api/chat/route.ts`: `export const maxDuration = 120;` (covers SSE streaming + `NVIDIA_TIMEOUT_MS=90000` + quota commit/release)
+- `app/api/studios/{pdf,docx,xlsx,pptx,image}/route.ts`: `export const maxDuration = 120;` (covers multi-slide PPTX, Image NIM, and multi-sheet XLSX generation)
+- `app/api/files/analyze/route.ts`: `export const maxDuration = 120;` (Storage download + extraction + Nemotron synthesis)
+- `app/api/files/upload/route.ts` & `app/api/chat/guest/route.ts`: `export const maxDuration = 60;`
 
-### 4.3 Request Body Size Limit Finding (10 MB Uploads vs. Vercel 4.5 MB Limit)
-- **Current code state:** [`MAX_UPLOAD_BYTES`](./lib/files/extract.ts#L6) is `10 * 1024 * 1024` (10 MB) posted via `multipart/form-data` to [`/api/files/upload`](./app/api/files/upload/route.ts).
-- **Vercel constraint:** Standard Vercel Serverless Functions enforce a strict **4.5 MB** request payload limit (`HTTP 413 FUNCTION_PAYLOAD_TOO_LARGE`). Uploads between 4.5 MB and 10 MB will be rejected at the Vercel edge before invoking `/api/files/upload`.
-- **Remediation Options (choose before Phase 4 deploy if > 4.5 MB uploads are required):**
-  1. **Direct-to-Supabase-Storage Signed Upload (Recommended for 10 MB on any plan):** `/api/files/upload/init` verifies auth + burst rate limit + reserves quota -> returns a short-lived Supabase `createSignedUploadUrl` targeting `{user_id}/{uuid}-{safeName}` -> browser uploads binary directly to private Storage -> `/api/files/upload/complete` reads buffer from private Storage, runs `validateAndExtractFileContent`, commits quota, and inserts `generated_files` (or deletes object and refunds quota if invalid).
-  2. **Pro/Enterprise Large Body Opt-in (up to 20 MiB):** Enable **Fluid Compute**, set Function Memory to **Performance (4 GB)**, and set env `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1`.
-  3. **Hobby Quick Safe Cap:** Cap `MAX_UPLOAD_BYTES` at `4 * 1024 * 1024` (4 MB) until direct signed uploads are enabled.
+### 4.3 Request Body Size Limit & Direct-to-Storage Uploads (10 MB Support on Hobby)
+- **Vercel constraint:** Standard Vercel Serverless Functions enforce a **4.5 MB** request body limit (`413 FUNCTION_PAYLOAD_TOO_LARGE`).
+- **Implemented solution:** [`FileAnalysisClient`](./components/studios/FileAnalysisClient.tsx) + [`/api/files/upload`](./app/api/files/upload/route.ts) use direct-to-Supabase-Storage signed upload URLs (`action: "prepare"` -> `supabase.storage.from("uploaded-documents").uploadToSignedUrl(...)` -> `action: "complete"`, or `action: "abort"` on error). Only tiny JSON metadata payloads pass through Vercel functions while up to **10 MB** binaries transfer directly to private bucket `uploaded-documents`, where the server downloads, validates magic bytes/structure, records `generated_files`, and commits quota (or deletes corrupt objects & refunds quota on failure). Small-payload `multipart/form-data` uploads (`<= 4.5 MB`) remain supported as a fallback.
 
 ---
 
@@ -164,10 +156,11 @@ All heavy endpoints export `export const runtime = "nodejs";` (`app/api/chat`, `
 
 ## 6. Operations, Alerts, Backups & Rollback Plan
 
-### 6.1 Security & Spend Guardrails
-- **Vercel Deployment Protection:** Enabled on Previews; keep **Vercel Spend Management** budget notifications configured.
-- **Supabase Account 2FA & Backups:** Enable hardware/TOTP **2FA** on your Supabase owner account. Enable **Scheduled Backups / Point-in-Time Recovery (PITR)** on Pro/Enterprise plans before accepting production user data, and set **Billing Spend Cap / Usage Alerts**.
-- **NVIDIA NIM Usage Alerts:** Monitor token consumption in `build.nvidia.com` and configure API key rate/budget alerts or key rotation schedules.
+### 6.1 Security, 2FA & Spend Guardrails
+- **Account 2FA Everywhere:** Enforce hardware/TOTP 2FA on **GitHub**, **Vercel**, **Supabase**, and **Google Cloud Console** owner accounts.
+- **Vercel Deployment Protection:** Enabled on Previews (`ssoProtection` + `gitForkProtection`); configure **Vercel Spend Management** budget alerts.
+- **Supabase Backups & Spend Cap:** Upgrade/enable **Daily Backups / Point-in-Time Recovery (PITR)** on Pro/Enterprise plans before accepting production user data, and set **Billing Spend Cap / Usage Alerts**.
+- **NVIDIA NIM Usage Alerts:** Monitor token consumption in `build.nvidia.com` and configure rate/usage alerts or key rotation schedules.
 
 ### 6.2 Application Rollback (Vercel)
 Revert production traffic instantaneously without rebuilding:

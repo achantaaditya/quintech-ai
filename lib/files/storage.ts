@@ -149,6 +149,115 @@ export async function uploadPrivateFileAndRecord(params: {
   };
 }
 
+export async function createPrivateSignedUpload(params: {
+  userId: string;
+  bucket: PrivateBucket;
+  fileName: string;
+}): Promise<{
+  storagePath: string;
+  token: string;
+  safeFileName: string;
+}> {
+  const admin = getSupabaseAdminClient();
+  if (!admin) {
+    throw new Error(
+      "Storage service is not configured on the server (missing SUPABASE_SERVICE_ROLE_KEY)."
+    );
+  }
+
+  const safeFileName = sanitizeFileName(params.fileName);
+  const storagePath = buildUserStoragePath(params.userId, safeFileName);
+
+  const { data, error } = await admin.storage
+    .from(params.bucket)
+    .createSignedUploadUrl(storagePath);
+
+  if (error || !data?.token) {
+    throw new Error(
+      `Failed to prepare signed upload URL: ${error?.message || "unknown error"}`
+    );
+  }
+
+  return {
+    storagePath: data.path || storagePath,
+    token: data.token,
+    safeFileName,
+  };
+}
+
+export async function recordExistingPrivateFile(params: {
+  userId: string;
+  bucket: PrivateBucket;
+  storagePath: string;
+  fileName: string;
+  fileType: AllowedFileType;
+  generationType: string;
+  fileSize: number;
+}): Promise<{
+  id: string;
+  fileName: string;
+  fileType: AllowedFileType;
+  storageBucket: PrivateBucket;
+  storagePath: string;
+  fileSize: number;
+  signedUrl: string;
+}> {
+  if (!assertOwnerStoragePath(params.userId, params.storagePath)) {
+    throw new Error("Invalid storage path ownership.");
+  }
+
+  const admin = getSupabaseAdminClient();
+  if (!admin) {
+    throw new Error(
+      "Storage service is not configured on the server (missing SUPABASE_SERVICE_ROLE_KEY)."
+    );
+  }
+
+  const safeFileName = sanitizeFileName(params.fileName);
+
+  const { data: row, error: dbErr } = await admin
+    .from("generated_files")
+    .insert({
+      user_id: params.userId,
+      file_name: safeFileName,
+      file_type: params.fileType,
+      storage_bucket: params.bucket,
+      storage_path: params.storagePath,
+      generation_type: params.generationType,
+      file_size: params.fileSize,
+    })
+    .select("id")
+    .single();
+
+  if (dbErr || !row) {
+    await admin.storage
+      .from(params.bucket)
+      .remove([params.storagePath])
+      .catch(() => {});
+    throw new Error("Failed to record file metadata in database.");
+  }
+
+  const { data: signed, error: signErr } = await admin.storage
+    .from(params.bucket)
+    .createSignedUrl(params.storagePath, SIGNED_URL_TTL_SECONDS, {
+      download: safeFileName,
+    });
+
+  if (signErr || !signed?.signedUrl) {
+    throw new Error("Failed to create short-lived download URL.");
+  }
+
+  return {
+    id: row.id,
+    fileName: safeFileName,
+    fileType: params.fileType,
+    storageBucket: params.bucket,
+    storagePath: params.storagePath,
+    fileSize: params.fileSize,
+    signedUrl: signed.signedUrl,
+  };
+}
+
 export async function createOwnedSignedDownloadUrl(params: {
   userId: string;
   fileId: string;

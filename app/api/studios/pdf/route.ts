@@ -8,6 +8,7 @@ import {
 import { handleStudioGeneration } from "@/lib/documents/studioHandler";
 
 export const runtime = "nodejs";
+export const maxDuration = 120;
 export const dynamic = "force-dynamic";
 
 const pdfRequestSchema = studioPromptSchema.extend({
