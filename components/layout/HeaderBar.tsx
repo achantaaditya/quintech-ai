@@ -13,6 +13,7 @@ import {
   Sun,
 } from "lucide-react";
 import { getModelById, QUINTECH_MODELS } from "@/lib/models";
+import type { GuestQuotaStatus } from "@/lib/quota/guest";
 import type { FeatureQuotaSummary } from "@/lib/quota/summary";
 import { AIStatus, QuintechModelId, ThemeMode } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -28,6 +29,8 @@ interface HeaderBarProps {
   onOpenSearch: () => void;
   onOpenSettings: () => void;
   chatQuota?: FeatureQuotaSummary | null;
+  guestQuota?: GuestQuotaStatus | null;
+  isGuest?: boolean;
 }
 
 const STATUS_LABEL: Record<AIStatus, { text: string; dotClass: string }> = {
@@ -56,6 +59,8 @@ export function HeaderBar({
   onOpenSearch,
   onOpenSettings,
   chatQuota,
+  guestQuota,
+  isGuest = false,
 }: HeaderBarProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -162,24 +167,41 @@ export function HeaderBar({
 
       {/* Right Telemetry & Actions */}
       <div className="flex items-center gap-2">
-        {chatQuota && (
-          <Link
-            href="/dashboard"
-            title="View daily and monthly quotas"
+        {isGuest && guestQuota ? (
+          <div
+            title="Guest daily message allowance"
             className={cn(
-              "hidden sm:inline-flex glass-panel h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-medium transition hover:border-cyan-400/50",
-              chatQuota.limitReached
+              "hidden sm:inline-flex glass-panel h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-medium",
+              guestQuota.dailyRemaining === 0
                 ? "border-amber-400/50 text-amber-300"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                : "text-[var(--text-secondary)]"
             )}
           >
-            <LayoutDashboard className="h-3.5 w-3.5 text-cyan-400" />
+            <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
             <span>
-              {chatQuota.limitReached
-                ? "Limit Reached"
-                : `${chatQuota.dailyRemaining}/${chatQuota.dailyLimit} left`}
+              Guest: {guestQuota.dailyRemaining}/{guestQuota.dailyLimit} left
             </span>
-          </Link>
+          </div>
+        ) : (
+          chatQuota && (
+            <Link
+              href="/dashboard"
+              title="View daily and monthly quotas"
+              className={cn(
+                "hidden sm:inline-flex glass-panel h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-medium transition hover:border-cyan-400/50",
+                chatQuota.limitReached
+                  ? "border-amber-400/50 text-amber-300"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              )}
+            >
+              <LayoutDashboard className="h-3.5 w-3.5 text-cyan-400" />
+              <span>
+                {chatQuota.limitReached
+                  ? "Limit Reached"
+                  : `${chatQuota.dailyRemaining}/${chatQuota.dailyLimit} left`}
+              </span>
+            </Link>
+          )
         )}
 
         <div

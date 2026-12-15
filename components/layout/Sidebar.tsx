@@ -231,22 +231,41 @@ export function Sidebar({
       {/* Footer Account & Settings */}
       <div className="mt-3 border-t border-[var(--glass-border)] pt-3 space-y-1.5">
         <div className="flex items-center justify-between rounded-xl bg-white/[0.03] px-2.5 py-2">
-          <Link
-            href="/account"
-            className="flex items-center gap-2 min-w-0 flex-1 rounded-lg hover:opacity-90"
-          >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500/30 to-cyan-500/30 border border-violet-400/30">
-              <User className="h-3.5 w-3.5 text-cyan-300" />
+          {user.isGuest ? (
+            <div
+              title="Sign in to use this"
+              className="flex items-center gap-2 min-w-0 flex-1 opacity-80"
+            >
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500/30 to-cyan-500/30 border border-violet-400/30">
+                <User className="h-3.5 w-3.5 text-cyan-300" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium text-[var(--text-primary)]">
+                  Guest Preview
+                </p>
+                <p className="text-[10px] text-[var(--text-muted)]">
+                  Not synced to cloud
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-[var(--text-primary)]">
-                {user.isGuest ? "Sign In Required" : user.name || user.email}
-              </p>
-              <p className="text-[10px] text-[var(--text-muted)]">
-                {user.isGuest ? "Authenticate to sync" : "Account & Profile"}
-              </p>
-            </div>
-          </Link>
+          ) : (
+            <Link
+              href="/account"
+              className="flex items-center gap-2 min-w-0 flex-1 rounded-lg hover:opacity-90"
+            >
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500/30 to-cyan-500/30 border border-violet-400/30">
+                <User className="h-3.5 w-3.5 text-cyan-300" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium text-[var(--text-primary)]">
+                  {user.name || user.email}
+                </p>
+                <p className="text-[10px] text-[var(--text-muted)]">
+                  Account & Profile
+                </p>
+              </div>
+            </Link>
+          )}
 
           {user.isGuest ? (
             <button
@@ -270,23 +289,56 @@ export function Sidebar({
           )}
         </div>
 
-        <Link
-          href="/studios"
-          onClick={onCloseMobile}
-          className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-white/[0.06] hover:text-[var(--text-primary)]"
-        >
-          <Layers className="h-4 w-4 text-violet-400" />
-          <span>Document Studios</span>
-        </Link>
+        {user.isGuest ? (
+          <>
+            <button
+              type="button"
+              disabled
+              title="Sign in to use this"
+              aria-label="Document Studios — Sign in to use this"
+              className="flex w-full cursor-not-allowed items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--text-muted)] opacity-50"
+            >
+              <span className="flex items-center gap-2">
+                <Layers className="h-4 w-4 text-violet-400" />
+                <span>Document Studios</span>
+              </span>
+              <span className="text-[10px]">Locked</span>
+            </button>
+            <button
+              type="button"
+              disabled
+              title="Sign in to use this"
+              aria-label="Usage Dashboard — Sign in to use this"
+              className="flex w-full cursor-not-allowed items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--text-muted)] opacity-50"
+            >
+              <span className="flex items-center gap-2">
+                <LayoutDashboard className="h-4 w-4 text-cyan-400" />
+                <span>Usage Dashboard</span>
+              </span>
+              <span className="text-[10px]">Locked</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <Link
+              href="/studios"
+              onClick={onCloseMobile}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-white/[0.06] hover:text-[var(--text-primary)]"
+            >
+              <Layers className="h-4 w-4 text-violet-400" />
+              <span>Document Studios</span>
+            </Link>
 
-        <Link
-          href="/dashboard"
-          onClick={onCloseMobile}
-          className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-white/[0.06] hover:text-[var(--text-primary)]"
-        >
-          <LayoutDashboard className="h-4 w-4 text-cyan-400" />
-          <span>Usage Dashboard</span>
-        </Link>
+            <Link
+              href="/dashboard"
+              onClick={onCloseMobile}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-white/[0.06] hover:text-[var(--text-primary)]"
+            >
+              <LayoutDashboard className="h-4 w-4 text-cyan-400" />
+              <span>Usage Dashboard</span>
+            </Link>
+          </>
+        )}
 
         <button
           type="button"
