@@ -51,6 +51,7 @@ function walk(dirRel) {
   }
 }
 walk("lib");
+walk("app/api/chat/guest");
 
 for (const rel of files) {
   const srcPath = path.join(rootDir, rel);
@@ -111,14 +112,22 @@ for i in $(seq 1 40); do
   sleep 0.5
 done
 
-# Public routes return 200
-for path in / /login /register /forgot-password /api/health; do
+# Public page routes return 200
+for path in / /login /register /forgot-password; do
   code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT$path")
   if [ "$code" != "200" ]; then
     echo "FAIL: Expected 200 on public $path, got $code"
     exit 1
   fi
 done
+
+# /api/health returns 200 when NVIDIA_API_KEY is set or 503 when unset in production
+health_code=$(curl -s -o /tmp/quintech-health.json -w "%{http_code}" "http://127.0.0.1:$PORT/api/health")
+if [ "$health_code" != "200" ] && [ "$health_code" != "503" ]; then
+  echo "FAIL: Expected 200 or 503 on /api/health, got $health_code"
+  exit 1
+fi
+grep -q '"brand":"QUINTECH AI"' /tmp/quintech-health.json
 
 # Verify HTTP security headers on landing page
 headers=$(curl -sI "http://127.0.0.1:$PORT/")

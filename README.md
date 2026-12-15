@@ -49,6 +49,18 @@
 
 > **Development vs. Production Fallback:** When `NVIDIA_API_KEY` is unset in `development`, chat and document studios run with **Quintech Demo Core** so UI flows can be exercised locally. In `production`, missing `NVIDIA_API_KEY` returns a strict `503 Service not configured` response.
 
+### Optional Guest Chat Test Mode (Localhost)
+
+Set `ENABLE_GUEST_CHAT=true` in `.env.local` to let anyone open `/` and `/chat` locally and stream Nemotron replies without logging in or running Supabase:
+- **Strict Scope:** Guests can only access `/` and text chat (`/chat` via `/api/chat/guest`) with browser-only `localStorage` state and zero database writes. `/dashboard`, `/account`, `/admin`, `/studios/*`, file uploads, downloads, and `/api/chat` remain strictly protected (`307`/`401`).
+- **Production Safety Default:** When `NODE_ENV=production` or `VERCEL_ENV=production`, guest mode stays **disabled** even if `ENABLE_GUEST_CHAT=true`, unless `ALLOW_GUEST_CHAT_IN_PRODUCTION=true` is explicitly set too.
+- **Cost, Abuse & Limiter Notice:** Guest mode relies on an in-memory per-cookie (`quintech_guest_id`, `httpOnly`, `SameSite=Lax`) and per-IP burst (5 req/min) + daily cap limiter meant for single-instance localhost testing. Never enable guest chat in a multi-instance or public deployment without a durable external store (Redis/Postgres) and strict spend alerts, because unauthenticated visitors consume your `NVIDIA_API_KEY` inference credits.
+- **Optional LAN Sharing (Off by Default):** To test on other devices over your local Wi-Fi:
+  ```bash
+  npm run dev -- -H 0.0.0.0
+  ```
+  Then open `http://<your-mac-lan-ip>:3000` (also add your LAN IP to `allowedDevOrigins` in [`next.config.ts`](./next.config.ts) if HMR warns). **Warning:** any device on that Wi-Fi network can send guest requests against your `NVIDIA_API_KEY` credits up to the daily/burst limits.
+
 ---
 
 ## Environment Variables
@@ -71,6 +83,11 @@
 | `NEXT_PUBLIC_APP_URL` | Public + Server | Recommended | Canonical deployment URL (e.g. `https://your-app.vercel.app`) |
 | `RATE_LIMIT_MAX_REQUESTS` | Server only | No | Max burst requests per window per IP/user (default: `30`) |
 | `RATE_LIMIT_WINDOW_MS` | Server only | No | Burst rate limit window in ms (default: `60000`) |
+| `ENABLE_GUEST_CHAT` | Server only | No | Optional Guest Chat Test Mode (`false` by default; `true` enables `/chat` + `/api/chat/guest` locally without Supabase auth) |
+| `ALLOW_GUEST_CHAT_IN_PRODUCTION` | Server only | No | Safety override (`false` by default). Must be `true` in addition to `ENABLE_GUEST_CHAT=true` to allow guest mode when `NODE_ENV=production` or `VERCEL_ENV=production` |
+| `GUEST_CHAT_MAX_MESSAGES_PER_DAY` | Server only | No | Daily guest chat cap per `quintech_guest_id` cookie & client IP (default: `10`) |
+| `GUEST_CHAT_MAX_MESSAGE_CHARS` | Server only | No | Max prompt length in characters per guest chat message (default: `2000`) |
+| `GUEST_CHAT_MAX_TOKENS` | Server only | No | Max Nemotron output tokens for guest replies (default: `1024`) |
 
 ---
 

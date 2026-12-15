@@ -29,6 +29,7 @@
 
 # supabase local cli temp/secrets
 supabase/.temp/
+supabase/.temp.bak/
 supabase/.branches/
 
 # debug

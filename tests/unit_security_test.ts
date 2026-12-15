@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { NextRequest } from "next/server";
 import { sanitizeRedirectPath } from "../lib/auth/redirect";
 import { validateIncomingMessages } from "../lib/llm/sanitize";
 import {
@@ -14,6 +15,15 @@ import { renderXlsxBuffer } from "../lib/documents/renderers/xlsx";
 import { renderPptxBuffer } from "../lib/documents/renderers/pptx";
 import { validateAndExtractFileContent } from "../lib/files/extract";
 import { resolveImageConfig } from "../lib/images/provider";
+import {
+  getGuestChatConfig,
+  getGuestQuotaStatus,
+  reserveGuestChatSlot,
+} from "../lib/quota/guest";
+import {
+  GET as guestGetHandler,
+  POST as guestPostHandler,
+} from "../app/api/chat/guest/route";
 
 async function main() {
   // 1. Redirect sanitizer
@@ -178,6 +188,135 @@ async function main() {
     else delete process.env.IMAGE_PROVIDER;
     if (origKey !== undefined) process.env.IMAGE_API_KEY = origKey;
     else delete process.env.IMAGE_API_KEY;
+  }
+
+  // 6. Guest chat test mode policy & in-memory quota enforcement
+  const mutableEnv = process.env as Record<string, string | undefined>;
+  const origNodeEnv = mutableEnv.NODE_ENV;
+  const origVercelEnv = mutableEnv.VERCEL_ENV;
+  const origGuestFlag = mutableEnv.ENABLE_GUEST_CHAT;
+  const origAllowProd = mutableEnv.ALLOW_GUEST_CHAT_IN_PRODUCTION;
+  const origMaxPerDay = mutableEnv.GUEST_CHAT_MAX_MESSAGES_PER_DAY;
+  try {
+    delete mutableEnv.ENABLE_GUEST_CHAT;
+    delete mutableEnv.ALLOW_GUEST_CHAT_IN_PRODUCTION;
+    delete mutableEnv.VERCEL_ENV;
+    mutableEnv.NODE_ENV = "development";
+    assert.equal(getGuestChatConfig().enabled, false);
+
+    mutableEnv.ENABLE_GUEST_CHAT = "true";
+    assert.equal(getGuestChatConfig().enabled, true);
+
+    // Must stay disabled in production unless ALLOW_GUEST_CHAT_IN_PRODUCTION=true
+    mutableEnv.NODE_ENV = "production";
+    const prodBlocked = getGuestChatConfig();
+    assert.equal(prodBlocked.enabled, false);
+    assert.equal(prodBlocked.blockedByProductionSafety, true);
+
+    mutableEnv.VERCEL_ENV = "production";
+    mutableEnv.NODE_ENV = "development";
+    assert.equal(getGuestChatConfig().enabled, false);
+
+    mutableEnv.ALLOW_GUEST_CHAT_IN_PRODUCTION = "true";
+    assert.equal(getGuestChatConfig().enabled, true);
+
+    // Daily limit + refund + IP sharing enforcement
+    delete mutableEnv.VERCEL_ENV;
+    mutableEnv.NODE_ENV = "development";
+    mutableEnv.GUEST_CHAT_MAX_MESSAGES_PER_DAY = "2";
+    const ip = "198.51.100.42";
+    const g1 = "11111111-1111-4111-8111-111111111111";
+    const g2 = "22222222-2222-4222-8222-222222222222";
+
+    const r1 = reserveGuestChatSlot(g1, ip);
+    assert.equal(r1.allowed, true);
+    if (r1.allowed) {
+      assert.equal(r1.quota.dailyRemaining, 1);
+      r1.release();
+    }
+    assert.equal(getGuestQuotaStatus(g1, ip).dailyRemaining, 2);
+
+    const a1 = reserveGuestChatSlot(g1, ip);
+    const a2 = reserveGuestChatSlot(g1, ip);
+    assert.equal(a1.allowed, true);
+    assert.equal(a2.allowed, true);
+
+    // Different cookie from same IP must also hit daily limit
+    const blocked = reserveGuestChatSlot(g2, ip);
+    assert.equal(blocked.allowed, false);
+
+    // Route-level GET + POST streaming + 429 enforcement in dev with no Supabase
+    mutableEnv.GUEST_CHAT_MAX_MESSAGES_PER_DAY = "1";
+    mutableEnv.GUEST_CHAT_MAX_MESSAGE_CHARS = "50";
+    const routeIp = "203.0.113.77";
+    const reqGet = new NextRequest("http://127.0.0.1:3000/api/chat/guest", {
+      headers: { "x-forwarded-for": routeIp },
+    });
+    const resGet = await guestGetHandler(reqGet);
+    assert.equal(resGet.status, 200);
+    const setCookieHeader = resGet.headers.get("set-cookie") || "";
+    assert.ok(setCookieHeader.includes("quintech_guest_id="));
+    assert.ok(setCookieHeader.toLowerCase().includes("httponly"));
+
+    const cookiePair = setCookieHeader.split(";")[0];
+    const reqTooLong = new NextRequest("http://127.0.0.1:3000/api/chat/guest", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: cookiePair,
+        "x-forwarded-for": routeIp,
+      },
+      body: JSON.stringify({
+        modelId: "quintech-pro",
+        messages: [{ role: "user", content: "x".repeat(60) }],
+      }),
+    });
+    assert.equal((await guestPostHandler(reqTooLong)).status, 400);
+
+    const origNv = mutableEnv.NVIDIA_API_KEY;
+    delete mutableEnv.NVIDIA_API_KEY; // test deterministic streaming via dev demo fallback
+    try {
+      const reqOk = new NextRequest("http://127.0.0.1:3000/api/chat/guest", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: cookiePair,
+          "x-forwarded-for": routeIp,
+        },
+        body: JSON.stringify({
+          modelId: "quintech-pro",
+          messages: [{ role: "user", content: "Hello!" }],
+        }),
+      });
+      const resOk = await guestPostHandler(reqOk);
+      assert.equal(resOk.status, 200);
+      const sseText = await resOk.text();
+      assert.ok(sseText.includes('"type":"delta"'));
+      assert.ok(sseText.includes('"type":"done"'));
+
+      const req429 = new NextRequest("http://127.0.0.1:3000/api/chat/guest", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: cookiePair,
+          "x-forwarded-for": routeIp,
+        },
+        body: JSON.stringify({
+          modelId: "quintech-pro",
+          messages: [{ role: "user", content: "Second prompt" }],
+        }),
+      });
+      assert.equal((await guestPostHandler(req429)).status, 429);
+    } finally {
+      if (origNv !== undefined) mutableEnv.NVIDIA_API_KEY = origNv;
+      else delete mutableEnv.NVIDIA_API_KEY;
+    }
+  } finally {
+    mutableEnv.NODE_ENV = origNodeEnv;
+    mutableEnv.VERCEL_ENV = origVercelEnv;
+    mutableEnv.ENABLE_GUEST_CHAT = origGuestFlag;
+    mutableEnv.ALLOW_GUEST_CHAT_IN_PRODUCTION = origAllowProd;
+    mutableEnv.GUEST_CHAT_MAX_MESSAGES_PER_DAY = origMaxPerDay;
   }
 
   console.log("ALL M11 UNIT SECURITY, RENDERER & EXTRACTOR TESTS PASSED");
