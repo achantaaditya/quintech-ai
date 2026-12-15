@@ -60,11 +60,18 @@
   "auth": {
     "enabled": true,
 
-    // CHANGED: use 127.0.0.1 everywhere (open the app at http://127.0.0.1:3000).
-    "site_url": "http://127.0.0.1:3000",
+    // Production primary site URL (also keep local dev redirect URLs below for local CLI).
+    "site_url": "https://quintech-ai.vercel.app",
 
-    // CHANGED: exact redirect URLs used by the app's auth routes.
+    // Exact HTTPS production + local dev callback routes used by Email and Google OAuth flows.
     "additional_redirect_urls": [
+      "https://quintech-ai.vercel.app",
+      "https://quintech-ai.vercel.app/auth/callback",
+      "https://quintech-ai.vercel.app/auth/confirm",
+      "https://quintech-ai.vercel.app/reset-password",
+      "http://localhost:3000",
+      "http://localhost:3000/auth/callback",
+      "http://localhost:3000/auth/confirm",
       "http://127.0.0.1:3000",
       "http://127.0.0.1:3000/auth/callback",
       "http://127.0.0.1:3000/auth/confirm"
@@ -122,10 +129,9 @@
     },
 
     "external": {
-      // ADDED: Google login. Keep "enabled": false until you have created the Google
-      // OAuth client. Then set your client_id, put the secret in the project-root .env as
-      // SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET, change enabled to true,
-      // and restart: npx supabase stop --workdir . && npx supabase start --workdir .
+      // Google OAuth login. Never commit the raw secret here; put the rotated secret in
+      // .env as SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET (local) and in Supabase Dashboard (prod).
+      // Register https://yodhgayvsckcelqcvnun.supabase.co/auth/v1/callback in Google Cloud Console.
       "google": {
         "enabled": true,
         "client_id": "847394836212-e75sehr1o14fa6uqskh70opq5tkirbhr.apps.googleusercontent.com",
