@@ -23,6 +23,14 @@
 # misc
 .DS_Store
 *.pem
+*.key
+*.p12
+*.pfx
+
+# supabase local cli temp/secrets
+supabase/.temp/
+supabase/.temp.bak/
+supabase/.branches/
 
 # debug
 npm-debug.log*

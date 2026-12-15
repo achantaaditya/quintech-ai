@@ -23,12 +23,20 @@ interface ChatAppProps {
   initialUser: UserSession;
   initialPrompt?: string;
   initialConversationId?: string;
+  supabaseConfigured?: boolean;
+  guestDefaults?: {
+    dailyLimit: number;
+    maxMessageChars: number;
+    maxTokens: number;
+  };
 }
 
 export function ChatApp({
   initialUser,
   initialPrompt,
   initialConversationId,
+  supabaseConfigured = true,
+  guestDefaults,
 }: ChatAppProps) {
   const router = useRouter();
   const { prefersReducedMotion, recommendedQuality } = useDeviceTier();
@@ -46,14 +54,16 @@ export function ChatApp({
   const [searchOpen, setSearchOpen] = useState(false);
   const sentInitialPromptRef = useRef(false);
 
-  // Watch for session expiry or sign-out across tabs
+  // Watch for session expiry or sign-out across tabs (authenticated sessions only)
   useEffect(() => {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT" || !session?.user) {
-        router.replace("/login?reason=session_expired");
+        if (!initialUser.isGuest) {
+          router.replace("/login?reason=session_expired");
+        }
         return;
       }
       setUser({
@@ -71,7 +81,7 @@ export function ChatApp({
     return () => {
       listener.subscription.unsubscribe();
     };
-  }, [router]);
+  }, [initialUser.isGuest, router]);
 
   const {
     conversations,
@@ -86,7 +96,10 @@ export function ChatApp({
     clearAllConversations,
   } = useConversations(user, initialConversationId);
 
-  const { chatQuota, refreshQuota } = useQuotaSummary();
+  const { chatQuota, guestQuota, refreshQuota } = useQuotaSummary({
+    isGuest: user.isGuest,
+    guestDefaults,
+  });
 
   const {
     isListening,
@@ -227,6 +240,8 @@ export function ChatApp({
             onOpenSearch={() => setSearchOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
             chatQuota={chatQuota}
+            guestQuota={guestQuota}
+            isGuest={user.isGuest}
           />
 
           <ChatWorkspace
@@ -249,6 +264,9 @@ export function ChatApp({
             onToggleListening={toggleListening}
             onToggleSpeak={speakText}
             chatQuota={chatQuota}
+            guestQuota={guestQuota}
+            isGuest={user.isGuest}
+            supabaseConfigured={supabaseConfigured}
           />
         </main>
       </motion.div>

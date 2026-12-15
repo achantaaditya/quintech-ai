@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isGuestChatEnabled } from "@/lib/quota/guest";
 
 const PUBLIC_PAGE_PREFIXES = [
   "/login",
@@ -39,9 +40,18 @@ export async function updateSession(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const { pathname, search } = request.nextUrl;
+  const guestChatEnabled = isGuestChatEnabled();
 
-  const isProtectedPage = matchesPrefix(pathname, PROTECTED_PAGE_PREFIXES);
-  const isProtectedApi = matchesPrefix(pathname, PROTECTED_API_PREFIXES);
+  const isGuestAllowedRoute =
+    guestChatEnabled &&
+    (pathname === "/chat" ||
+      pathname.startsWith("/chat/") ||
+      pathname === "/api/chat/guest");
+
+  const isProtectedPage =
+    !isGuestAllowedRoute && matchesPrefix(pathname, PROTECTED_PAGE_PREFIXES);
+  const isProtectedApi =
+    !isGuestAllowedRoute && matchesPrefix(pathname, PROTECTED_API_PREFIXES);
 
   if (!url || !anonKey) {
     if (isProtectedApi) {
@@ -78,10 +88,15 @@ export async function updateSession(request: NextRequest) {
   });
 
   // Do not run logic between createServerClient and supabase.auth.getUser().
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+  let user = null;
+  let error: unknown = null;
+  try {
+    const res = await supabase.auth.getUser();
+    user = res.data.user;
+    error = res.error;
+  } catch (err) {
+    error = err;
+  }
 
   const hadSessionCookie = request.cookies
     .getAll()

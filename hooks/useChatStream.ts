@@ -45,10 +45,12 @@ export function useChatStream({
   const [aiStatus, setAiStatus] = useState<AIStatus>("idle");
   const [providerLabel, setProviderLabel] = useState<string>("Quintech Core");
   const abortRef = useRef<AbortController | null>(null);
+  const inFlightRef = useRef(false);
 
   const stopStreaming = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    inFlightRef.current = false;
     setAiStatus("idle");
   }, []);
 
@@ -70,7 +72,8 @@ export function useChatStream({
       let streamUsage: TokenUsage | null = null;
 
       try {
-        const res = await fetch("/api/chat", {
+        const endpoint = user.isGuest ? "/api/chat/guest" : "/api/chat";
+        const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -78,7 +81,7 @@ export function useChatStream({
             messages: historyForApi.map((m) => ({
               role: m.role,
               content: m.content,
-              attachments: m.attachments,
+              attachments: user.isGuest ? undefined : m.attachments,
             })),
           }),
           signal: controller.signal,
@@ -86,7 +89,7 @@ export function useChatStream({
 
         if (!res.ok || !res.body) {
           const errPayload = await res.json().catch(() => ({}));
-          if (res.status === 401) {
+          if (res.status === 401 && !user.isGuest) {
             onUnauthorized?.();
           }
           throw new Error(
@@ -229,6 +232,7 @@ export function useChatStream({
           );
         }
       } finally {
+        inFlightRef.current = false;
         setAiStatus("idle");
         abortRef.current = null;
         onAfterStream?.();
@@ -239,8 +243,10 @@ export function useChatStream({
 
   const sendMessage = useCallback(
     async (text: string, attachments: Attachment[] = []) => {
+      if (inFlightRef.current) return;
       const trimmed = text.trim();
       if (!trimmed && attachments.length === 0) return;
+      inFlightRef.current = true;
 
       let targetConv = conversations.find((c) => c.id === activeConversationId);
       if (!targetConv) {
@@ -318,8 +324,10 @@ export function useChatStream({
 
   const regenerateMessage = useCallback(
     async (assistantMsgId: string) => {
+      if (inFlightRef.current) return;
       const conv = conversations.find((c) => c.id === activeConversationId);
       if (!conv) return;
+      inFlightRef.current = true;
 
       const idx = conv.messages.findIndex((m) => m.id === assistantMsgId);
       if (idx === -1) return;
@@ -368,11 +376,13 @@ export function useChatStream({
 
   const editUserMessage = useCallback(
     async (userMsgId: string, newContent: string) => {
+      if (inFlightRef.current) return;
       const clean = newContent.trim();
       if (!clean) return;
 
       const conv = conversations.find((c) => c.id === activeConversationId);
       if (!conv) return;
+      inFlightRef.current = true;
 
       const idx = conv.messages.findIndex((m) => m.id === userMsgId);
       if (idx === -1) return;

@@ -24,6 +24,8 @@ interface ChatInputProps {
   speechSupported: boolean;
   isListening: boolean;
   onToggleListening: () => void;
+  isGuest?: boolean;
+  maxChars?: number;
 }
 
 const MAX_FILE_SIZE_BYTES = 4 * 1024 * 1024;
@@ -38,6 +40,8 @@ export function ChatInput({
   speechSupported,
   isListening,
   onToggleListening,
+  isGuest = false,
+  maxChars,
 }: ChatInputProps) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragActive, setDragActive] = useState(false);
@@ -49,6 +53,10 @@ export function ChatInput({
   const model = getModelById(selectedModel);
 
   const processFiles = async (files: FileList | File[]) => {
+    if (isGuest) {
+      setFileError("Sign in to upload or attach files.");
+      return;
+    }
     setFileError(null);
     const list = Array.from(files).slice(0, 5 - attachments.length);
     const next: Attachment[] = [];
@@ -121,12 +129,16 @@ export function ChatInput({
       <div
         onDragOver={(e) => {
           e.preventDefault();
-          setDragActive(true);
+          if (!isGuest) setDragActive(true);
         }}
         onDragLeave={() => setDragActive(false)}
         onDrop={(e) => {
           e.preventDefault();
           setDragActive(false);
+          if (isGuest) {
+            setFileError("Sign in to use this: file uploads require login.");
+            return;
+          }
           if (e.dataTransfer.files?.length) {
             void processFiles(e.dataTransfer.files);
           }
@@ -194,10 +206,18 @@ export function ChatInput({
             />
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Attach text or code files"
-              title="Attach text or code file"
-              className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              disabled={isGuest}
+              onClick={() => {
+                if (!isGuest) fileInputRef.current?.click();
+              }}
+              aria-label={isGuest ? "Sign in to use this" : "Attach text or code files"}
+              title={isGuest ? "Sign in to use this" : "Attach text or code file"}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
+                isGuest
+                  ? "cursor-not-allowed opacity-45 text-[var(--text-muted)]"
+                  : "text-[var(--text-secondary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
+              )}
             >
               <Paperclip className="h-4 w-4" />
               <span className="hidden sm:inline">Attach</span>
@@ -232,6 +252,18 @@ export function ChatInput({
           </div>
 
           <div className="flex items-center gap-2">
+            {typeof maxChars === "number" && (
+              <span
+                className={cn(
+                  "text-[11px] font-mono",
+                  value.length > maxChars
+                    ? "text-rose-400"
+                    : "text-[var(--text-muted)]"
+                )}
+              >
+                {value.length}/{maxChars}
+              </span>
+            )}
             <span className="hidden md:inline-block text-[11px] text-[var(--text-muted)]">
               {model.tagline}
             </span>

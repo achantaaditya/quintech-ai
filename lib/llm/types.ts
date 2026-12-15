@@ -12,6 +12,7 @@ export interface StreamChatOptions {
   messages: IncomingMessage[];
   modelId: QuintechModelId;
   signal: AbortSignal;
+  maxTokensOverride?: number;
 }
 
 export interface TokenUsage {

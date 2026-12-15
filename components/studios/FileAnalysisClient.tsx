@@ -18,6 +18,7 @@ import {
 import { CosmicFallback2D } from "@/3d/CosmicFallback2D";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { useQuotaSummary } from "@/hooks/useQuotaSummary";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn, formatBytes, formatRelativeTime } from "@/lib/utils";
 
 interface UploadedFileItem {
@@ -84,19 +85,96 @@ export function FileAnalysisClient() {
     };
   }, []);
 
+  const resolveUploadMime = (file: File): string => {
+    const ext = file.name.toLowerCase().split(".").pop() || "";
+    if (ext === "pdf") return "application/pdf";
+    if (ext === "docx")
+      return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    if (ext === "xlsx")
+      return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    if (ext === "pptx")
+      return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    if (ext === "csv") return "text/csv";
+    if (ext === "md") return "text/markdown";
+    return file.type || "text/plain";
+  };
+
   const handleUpload = async (file: File) => {
     setErrorMsg(null);
+    if (file.size <= 0 || file.size > 10 * 1024 * 1024) {
+      setErrorMsg("File must be non-empty and at most 10 MB.");
+      return;
+    }
+
     setUploading(true);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/files/upload", {
-        method: "POST",
-        body: form,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "File upload failed.");
+      const supabase = getSupabaseBrowserClient();
+      let data: {
+        file: UploadedFileItem;
+        extraction?: { tables?: ExtractedTable[]; excerpt?: string };
+        error?: string;
+      };
+
+      if (supabase) {
+        // Direct-to-Supabase-Storage signed upload (bypasses Vercel's 4.5 MB payload cap)
+        const prepRes = await fetch("/api/files/upload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "prepare",
+            fileName: file.name,
+            fileSize: file.size,
+          }),
+        });
+        const prep = await prepRes.json();
+        if (!prepRes.ok || !prep.storagePath || !prep.token || !prep.reservationId) {
+          throw new Error(prep.error || "Failed to initialize secure file upload.");
+        }
+
+        const { error: putErr } = await supabase.storage
+          .from("uploaded-documents")
+          .uploadToSignedUrl(prep.storagePath, prep.token, file, {
+            contentType: resolveUploadMime(file),
+          });
+
+        if (putErr) {
+          await fetch("/api/files/upload", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "abort",
+              storagePath: prep.storagePath,
+              reservationId: prep.reservationId,
+            }),
+          }).catch(() => {});
+          throw new Error(putErr.message || "Direct storage upload failed.");
+        }
+
+        const completeRes = await fetch("/api/files/upload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "complete",
+            storagePath: prep.storagePath,
+            fileName: prep.safeFileName || file.name,
+            reservationId: prep.reservationId,
+          }),
+        });
+        data = await completeRes.json();
+        if (!completeRes.ok) {
+          throw new Error(data.error || "Uploaded file validation failed.");
+        }
+      } else {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/files/upload", {
+          method: "POST",
+          body: form,
+        });
+        data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "File upload failed.");
+        }
       }
 
       const newItem: UploadedFileItem = data.file;
