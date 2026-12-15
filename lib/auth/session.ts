@@ -28,16 +28,20 @@ export async function getVerifiedServerUser(): Promise<{
     return { user: null, configured: false };
   }
 
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+  try {
+    const {
+      data: { user },
+      error,
+    } = await supabase.auth.getUser();
 
-  if (error || !user) {
+    if (error || !user) {
+      return { user: null, configured: true };
+    }
+
+    return { user, configured: true };
+  } catch {
     return { user: null, configured: true };
   }
-
-  return { user, configured: true };
 }
 
 export async function requirePageUser(currentPath = "/chat"): Promise<User> {

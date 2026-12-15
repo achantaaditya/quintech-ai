@@ -68,10 +68,16 @@ export async function* streamNvidia(
       : process.env.NVIDIA_MODEL_PRO || DEFAULT_NVIDIA_MODEL_PRO;
 
   const rawMaxTokens = Number(process.env.NVIDIA_MAX_TOKENS);
-  const maxTokens =
+  const configuredMaxTokens =
     Number.isFinite(rawMaxTokens) && rawMaxTokens > 0
       ? Math.floor(rawMaxTokens)
       : DEFAULT_NVIDIA_MAX_TOKENS;
+  const maxTokens =
+    typeof options.maxTokensOverride === "number" &&
+    Number.isFinite(options.maxTokensOverride) &&
+    options.maxTokensOverride > 0
+      ? Math.min(configuredMaxTokens, Math.floor(options.maxTokensOverride))
+      : configuredMaxTokens;
 
   const rawTimeout = Number(process.env.NVIDIA_TIMEOUT_MS);
   const timeoutMs =
